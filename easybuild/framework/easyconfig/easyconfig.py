@@ -1578,6 +1578,11 @@ class EasyConfig:
         Handle lists of dependency versions of which we should iterate specified in 'multi_deps' easyconfig parameter.
 
         This is basically just syntactic sugar to prevent having to specify a list of lists in 'builddependencies'.
+
+        Each entry in the lists of versions can be:
+        * a string, indicating the version of the dependency;
+        * a 2-element tuple or list with (version, versionsuffix),
+          to select a specific variant of the dependency (e.g., a particular versionsuffix).
         """
 
         multi_deps = self['multi_deps']
@@ -1602,7 +1607,24 @@ class EasyConfig:
 
             keys = sorted(multi_deps.keys())
             for idx in range(multi_dep_cnt):
-                self['builddependencies'].append([(key, multi_deps[key][idx]) for key in keys] + builddeps)
+                build_iter_deps = []
+                for key in keys:
+                    dep_entry = multi_deps[key][idx]
+                    if isinstance(dep_entry, str):
+                        dep_spec = (key, dep_entry)
+                    elif isinstance(dep_entry, (list, tuple)) and len(dep_entry) == 2:
+                        version, versionsuffix = dep_entry
+                        if not isinstance(version, str) or not isinstance(versionsuffix, str):
+                            raise EasyBuildError("Invalid entry in multi_deps for %s: %s "
+                                                 "(entries should be version strings or (version, versionsuffix) tuples)",
+                                                 key, dep_entry)
+                        dep_spec = (key, version, versionsuffix)
+                    else:
+                        raise EasyBuildError("Invalid entry in multi_deps for %s: %s "
+                                             "(entries should be version strings or (version, versionsuffix) tuples)",
+                                             key, dep_entry)
+                    build_iter_deps.append(dep_spec)
+                self['builddependencies'].append(build_iter_deps + builddeps)
 
             self.log.info("Original list of build dependencies: %s", builddeps)
             self.log.info("List of lists of build dependencies to iterate over: %s", self['builddependencies'])
