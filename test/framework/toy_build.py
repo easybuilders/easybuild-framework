@@ -4009,6 +4009,122 @@ class ToyBuildTest(EnhancedTestCase):
 
             check_toy_load(depends_on=True)
 
+    def test_toy_multi_deps_versionsuffix(self):
+        """Test installation of toy easyconfig that uses multi_deps with (version, versionsuffix) entries."""
+        test_ec_txt = TOY_EC_TXT
+
+        # use GCC toolchain, so that dependency module names include the toolchain (versionsuffix comes after it)
+        test_ec_txt += "\ntoolchain = {'name': 'GCC', 'version': '7.3.0-2.30'}"
+        # select specific 'foo' variants via (version, versionsuffix) tuples;
+        # easyconfigs for both variants are available in test_ecs, module files are faked (empty) below
+        test_ec_txt += "\nmulti_deps = {'foo': ['1.0', ('1.0', '-test')]}"
+
+        test_ec = os.path.join(self.test_prefix, 'test.eb')
+        write_file(test_ec, test_ec_txt)
+
+        test_mod_path = os.path.join(self.test_installpath, 'modules', 'all')
+
+        # create minimal modules for both foo versionsuffix variants
+        # (in Tcl syntax, because we're lazy since that works for all supported module tools);
+        # EBROOTFOO/EBVERSIONFOO are required since the toy easyconfig uses a non-system toolchain
+        for full_mod_name in ['foo/1.0-GCC-7.3.0-2.30', 'foo/1.0-GCC-7.3.0-2.30-test']:
+            mod_name, full_ver = full_mod_name.split('/')
+            fake_mod_txt = '\n'.join([
+                ModuleGeneratorTcl.MODULE_SHEBANG,
+                'setenv EBROOTFOO "%s"' % os.path.join(self.test_installpath, 'software', mod_name, full_ver),
+                'setenv EBVERSIONFOO "%s"' % full_ver,
+                '',
+            ])
+            write_file(os.path.join(test_mod_path, mod_name, full_ver), fake_mod_txt)
+
+        self.modtool.use(test_mod_path)
+
+        # instruct Lmod to disallow auto-swapping of already loaded module with same name as module being loaded
+        # to make situation where foo/1.0-GCC-7.3.0-2.30-test is loaded while foo/1.0-GCC-7.3.0-2.30 is
+        # loaded (by default) fail
+        os.environ['LMOD_DISABLE_SAME_NAME_AUTOSWAP'] = 'yes'
+
+        with self.mocked_stdout_stderr():
+            self._test_toy_build(ec_file=test_ec, versionsuffix='-GCC-7.3.0-2.30', raise_error=True)
+
+        toy_mod_file = os.path.join(test_mod_path, 'toy', '0.0-GCC-7.3.0-2.30')
+        if get_module_syntax() == 'Lua':
+            toy_mod_file += '.lua'
+
+        toy_mod_txt = read_file(toy_mod_file)
+
+        # check whether (guarded) load statement for first variant listed in multi_deps is there
+        if get_module_syntax() == 'Lua':
+            expected = '\n'.join([
+                'if mode() == "unload" or isloaded("foo/1.0-GCC-7.3.0-2.30-test") then',
+                '    depends_on("foo")',
+                'else',
+                '    depends_on("foo/1.0-GCC-7.3.0-2.30")',
+                'end',
+            ])
+        else:
+            if isinstance(self.modtool, EnvironmentModules):
+                load_stmt = "module load"
+            else:
+                load_stmt = "depends-on"
+            expected = '\n'.join([
+                '',
+                "if { [ module-info mode remove ] || [ is-loaded foo/1.0-GCC-7.3.0-2.30-test ] } {",
+                "    %s foo" % load_stmt,
+                '} else {',
+                "    %s foo/1.0-GCC-7.3.0-2.30" % load_stmt,
+                '}',
+                '',
+            ])
+
+        self.assertIn(expected, toy_mod_txt)
+
+        # also check relevant parts of "module help" and whatis bits
+        expected_descr = '\n'.join([
+            "Compatible modules",
+            "==================",
+            "This module is compatible with the following modules, one of each line is required:",
+            "* foo/1.0-GCC-7.3.0-2.30 (default), foo/1.0-GCC-7.3.0-2.30-test",
+        ])
+        self.assertIn(expected_descr, toy_mod_txt)
+
+        if get_module_syntax() == 'Lua':
+            expected_whatis = "whatis([==[Compatible modules: foo/1.0-GCC-7.3.0-2.30 (default), " \
+                              "foo/1.0-GCC-7.3.0-2.30-test]==])"
+        else:
+            expected_whatis = "module-whatis {Compatible modules: foo/1.0-GCC-7.3.0-2.30 (default), " \
+                              "foo/1.0-GCC-7.3.0-2.30-test}"
+
+        self.assertIn(expected_whatis, toy_mod_txt)
+
+        def check_toy_load():
+            # by default, toy should load foo/1.0-GCC-7.3.0-2.30 (first listed variant in multi_deps)
+            self.modtool.load(['toy/0.0-GCC-7.3.0-2.30'])
+            loaded_mod_names = [x['mod_name'] for x in self.modtool.list()]
+            self.assertIn('toy/0.0-GCC-7.3.0-2.30', loaded_mod_names)
+            self.assertIn('foo/1.0-GCC-7.3.0-2.30', loaded_mod_names)
+            self.assertNotIn('foo/1.0-GCC-7.3.0-2.30-test', loaded_mod_names)
+
+            # undo, to prepare for next check
+            self.modtool.unload(['toy/0.0-GCC-7.3.0-2.30', 'foo/1.0-GCC-7.3.0-2.30'])
+
+            # if foo/1.0-GCC-7.3.0-2.30-test is loaded first, then foo/1.0-GCC-7.3.0-2.30 is not loaded
+            self.modtool.load(['foo/1.0-GCC-7.3.0-2.30-test'])
+            loaded_mod_names = [x['mod_name'] for x in self.modtool.list()]
+            self.assertIn('foo/1.0-GCC-7.3.0-2.30-test', loaded_mod_names)
+
+            self.modtool.load(['toy/0.0-GCC-7.3.0-2.30'])
+            loaded_mod_names = [x['mod_name'] for x in self.modtool.list()]
+            self.assertIn('toy/0.0-GCC-7.3.0-2.30', loaded_mod_names)
+            self.assertIn('foo/1.0-GCC-7.3.0-2.30-test', loaded_mod_names)
+            self.assertNotIn('foo/1.0-GCC-7.3.0-2.30', loaded_mod_names)
+
+            # just undo
+            self.modtool.unload(['toy/0.0-GCC-7.3.0-2.30', 'foo/1.0-GCC-7.3.0-2.30-test'])
+
+        with self.saved_env():
+            check_toy_load()
+
     def test_fix_shebang(self):
         """Test use of fix_python_shebang_for & co."""
         test_ec = os.path.join(self.test_prefix, 'test.eb')

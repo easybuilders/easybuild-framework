@@ -4447,6 +4447,52 @@ class EasyConfigTest(EnhancedTestCase):
         error_pattern = "Not all the dependencies listed in multi_deps have the same number of versions!"
         self.assertRaisesRegex(EasyBuildError, error_pattern, EasyConfig, test_ec)
 
+    def test_multi_deps_versionsuffix(self):
+        """Test handling of multi_deps easyconfig parameter with (version, versionsuffix) tuple entries."""
+        toy_ec_txt = TOY_EC_TXT
+
+        test_ec = os.path.join(self.test_prefix, 'test.eb')
+
+        # use non-system toolchain, so that the toolchain is part of the dependency module names;
+        # easyconfigs for both 'foo' variants (with and without '-test' versionsuffix) are available in test_ecs
+        test_ec_txt = re.sub(r"^toolchain = .*", "toolchain = {'name': 'GCC', 'version': '7.3.0-2.30'}",
+                             toy_ec_txt, flags=re.M)
+        test_ec_txt += "\nmulti_deps = {'foo': ['1.0', ('1.0', '-test')]}"
+        write_file(test_ec, test_ec_txt)
+
+        ec = EasyConfig(test_ec)
+
+        # builddependencies should now be a list of two lists, with one foo dep per versionsuffix variant
+        builddeps = ec['builddependencies']
+        self.assertIsInstance(builddeps, list)
+        self.assertEqual(len(builddeps), 2)
+        self.assertTrue(all(isinstance(bd, list) for bd in builddeps))
+        self.assertTrue(all(len(bd) == 1 for bd in builddeps))
+        self.assertTrue(all(bd[0]['name'] == 'foo' for bd in builddeps))
+        self.assertTrue(all(bd[0]['version'] == '1.0' for bd in builddeps))
+        self.assertEqual([bd[0]['versionsuffix'] for bd in builddeps], ['', '-test'])
+        # toolchain should be inherited from the easyconfig (module naming scheme puts versionsuffix after toolchain)
+        self.assertEqual([bd[0]['short_mod_name'] for bd in builddeps],
+                         ['foo/1.0-GCC-7.3.0-2.30', 'foo/1.0-GCC-7.3.0-2.30-test'])
+        self.assertEqual([bd[0]['full_mod_name'] for bd in builddeps],
+                         ['foo/1.0-GCC-7.3.0-2.30', 'foo/1.0-GCC-7.3.0-2.30-test'])
+
+        # get_parsed_multi_deps() returns same list
+        multi_deps = ec.get_parsed_multi_deps()
+        self.assertIsInstance(multi_deps, list)
+        self.assertEqual(len(multi_deps), 2)
+        self.assertTrue(all(len(bd) == 1 for bd in multi_deps))
+        self.assertEqual([bd[0]['full_mod_name'] for bd in multi_deps],
+                         ['foo/1.0-GCC-7.3.0-2.30', 'foo/1.0-GCC-7.3.0-2.30-test'])
+
+        # invalid entries in multi_deps should result in a clean error
+        error_pattern = r"Invalid entry in multi_deps for foo: .*\(entries should be version strings or " \
+                        r"\(version, versionsuffix\) tuples\)"
+        for entry in [1, ('1.0', '-test', 'GCC')]:
+            test_ec_txt = TOY_EC_TXT + "\nmulti_deps = {'foo': [%s, ('1.0', '-test')]}" % repr(entry)
+            write_file(test_ec, test_ec_txt)
+            self.assertRaisesRegex(EasyBuildError, error_pattern, EasyConfig, test_ec)
+
     def test_multi_deps_templated_builddeps(self):
         """Test effect of multi_deps on builddependencies w.r.t. resolving templates like %(pyver)s."""
         toy_ec_txt = TOY_EC_TXT

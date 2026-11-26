@@ -1516,6 +1516,18 @@ class RobotTest(EnhancedTestCase):
         # use of multi_deps should not result in false positives in check_conflicts
         self.assertFalse(check_conflicts(ecs, self.modtool))
 
+        # same for multi_deps entries that select specific versionsuffix variants via (version, versionsuffix) tuples;
+        # easyconfigs for both 'foo' variants are available in test_ecs
+        test_ec_txt = TOY_EC_TXT
+        test_ec_txt = tc_regex.sub("toolchain = {'name': 'GCC', 'version': '7.3.0-2.30'}", test_ec_txt)
+        test_ec_txt += "\nmulti_deps = {'foo': ['1.0', ('1.0', '-test')]}\n"
+
+        write_file(test_ec, test_ec_txt)
+        ecs, _ = parse_easyconfigs([(test_ec, False)])
+
+        # the two foo variants should not be reported as conflicting
+        self.assertFalse(check_conflicts(ecs, self.modtool))
+
     def test_robot_archived_easyconfigs(self):
         """Test whether robot can pick up archived easyconfigs when asked."""
 

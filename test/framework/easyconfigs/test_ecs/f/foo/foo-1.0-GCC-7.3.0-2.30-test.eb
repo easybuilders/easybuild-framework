@@ -1,0 +1,12 @@
+name = 'foo'
+version = '1.0'
+versionsuffix = '-test'
+
+homepage = 'https://easybuilders.github.io/easybuild'
+description = "Foo program, used to test multi_deps with versionsuffix variants."
+
+toolchain = {'name': 'GCC', 'version': '7.3.0-2.30'}
+
+foo_extra1 = 'bar'
+
+moduleclass = 'tools'
