@@ -4125,6 +4125,51 @@ class ToyBuildTest(EnhancedTestCase):
         with self.saved_env():
             check_toy_load()
 
+    def test_toy_multi_deps_first_available(self):
+        """Test installation of toy easyconfig that uses multi_deps with --multi-deps-mode=first-available."""
+        test_ec_txt = TOY_EC_TXT
+
+        # use GCC toolchain, so that dependency module names include the toolchain (versionsuffix comes after it)
+        test_ec_txt += "\ntoolchain = {'name': 'GCC', 'version': '7.3.0-2.30'}"
+        test_ec_txt += "\nmulti_deps = {'foo': ['1.0', ('1.0', '-test')]}"
+
+        test_ec = os.path.join(self.test_prefix, 'test.eb')
+        write_file(test_ec, test_ec_txt)
+
+        test_mod_path = os.path.join(self.test_installpath, 'modules', 'all')
+
+        # create minimal module for only the '-test' versionsuffix variant of foo
+        # (in Tcl syntax, because we're lazy since that works for all supported module tools);
+        # with --multi-deps-mode=first-available, this is the only foo variant that should be used
+        mod_name, full_ver = 'foo/1.0-GCC-7.3.0-2.30-test'.split('/')
+        fake_mod_txt = '\n'.join([
+            ModuleGeneratorTcl.MODULE_SHEBANG,
+            'setenv EBROOTFOO "%s"' % os.path.join(self.test_installpath, 'software', mod_name, full_ver),
+            'setenv EBVERSIONFOO "%s"' % full_ver,
+            '',
+        ])
+        write_file(os.path.join(test_mod_path, mod_name, full_ver), fake_mod_txt)
+        self.modtool.use(test_mod_path)
+
+        # the non-suffixed variant of foo should not be built, since the '-test' variant is available already;
+        # also, the generated module for toy should only refer to the '-test' variant of foo
+        with self.mocked_stdout_stderr():
+            self._test_toy_build(ec_file=test_ec, versionsuffix='-GCC-7.3.0-2.30',
+                                 extra_args=['--multi-deps-mode=first-available'], raise_error=True)
+
+        foo_mod_file = os.path.join(test_mod_path, 'foo', '1.0-GCC-7.3.0-2.30')
+        self.assertFalse(os.path.exists(foo_mod_file))
+
+        toy_mod_file = os.path.join(test_mod_path, 'toy', '0.0-GCC-7.3.0-2.30')
+        if get_module_syntax() == 'Lua':
+            toy_mod_file += '.lua'
+
+        toy_mod_txt = read_file(toy_mod_file)
+
+        # only the available '-test' variant of foo should be referenced in the generated module
+        self.assertIn('foo/1.0-GCC-7.3.0-2.30-test', toy_mod_txt)
+        self.assertNotRegex(toy_mod_txt, r'foo/1\.0-GCC-7\.3\.0-2\.30(?!-test)')
+
     def test_fix_shebang(self):
         """Test use of fix_python_shebang_for & co."""
         test_ec = os.path.join(self.test_prefix, 'test.eb')

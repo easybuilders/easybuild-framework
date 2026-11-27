@@ -1528,6 +1528,72 @@ class RobotTest(EnhancedTestCase):
         # the two foo variants should not be reported as conflicting
         self.assertFalse(check_conflicts(ecs, self.modtool))
 
+    def test_resolve_dependencies_multi_deps_mode(self):
+        """Test resolve_dependencies with the --multi-deps-mode build option."""
+        test_ec = os.path.join(self.test_prefix, 'test.eb')
+
+        tc_regex = re.compile(r'^toolchain = .*', re.M)
+        test_ec_txt = tc_regex.sub("toolchain = {'name': 'GCC', 'version': '7.3.0-2.30'}", TOY_EC_TXT)
+        test_ec_txt += "\nmulti_deps = {'foo': ['1.0', ('1.0', '-test')]}\n"
+        write_file(test_ec, test_ec_txt)
+
+        foo_mod_names = ['foo/1.0-GCC-7.3.0-2.30', 'foo/1.0-GCC-7.3.0-2.30-test']
+
+        # by default ('all-versions'), all multi_deps variants are resolved
+        init_config(build_options={'robot_path': [TEST_ECS_DIR]})
+        ecs, _ = parse_easyconfigs([(test_ec, False)])
+        mod_names = [ec['full_mod_name'] for ec in resolve_dependencies(ecs, self.modtool, retain_all_deps=True)]
+        self.assertIn(foo_mod_names[0], mod_names)
+        self.assertIn(foo_mod_names[1], mod_names)
+
+        # in 'first-available' mode, only the first multi_deps variant is resolved if no variant is available
+        init_config(build_options={'robot_path': [TEST_ECS_DIR], 'multi_deps_mode': 'first-available'})
+        ecs, _ = parse_easyconfigs([(test_ec, False)])
+        mod_names = [ec['full_mod_name'] for ec in resolve_dependencies(ecs, self.modtool, retain_all_deps=True)]
+        self.assertIn(foo_mod_names[0], mod_names)
+        self.assertNotIn(foo_mod_names[1], mod_names)
+
+        # check that the list of lists of build dependencies (and parsed multi deps) has been filtered accordingly
+        ec = ecs[0]['ec']
+        self.assertEqual(len(ec['builddependencies']), 1)
+        self.assertEqual([d['full_mod_name'] for d in ec.get_parsed_multi_deps()[0]], [foo_mod_names[0]])
+
+        # the unselected variant should have been removed from the list of dependencies,
+        # while the selected (first) variant is retained since no module is available for it yet
+        dep_mod_names = [dep.get('full_mod_name') for dep in ecs[0]['dependencies']]
+        self.assertIn(foo_mod_names[0], dep_mod_names)
+        self.assertNotIn(foo_mod_names[1], dep_mod_names)
+
+        # in 'first-available' mode, only the first available multi_deps variant is used if one is available
+        fake_mod_path = os.path.join(self.test_prefix, 'modules', 'all')
+        fake_mod_file = os.path.join(fake_mod_path, 'foo', '1.0-GCC-7.3.0-2.30-test')
+        write_file(fake_mod_file, '\n'.join([
+            '#%Module',
+            'setenv EBROOTFOO "/foo/1.0-GCC-7.3.0-2.30-test"',
+            'setenv EBVERSIONFOO "1.0-GCC-7.3.0-2.30-test"',
+            '',
+        ]))
+        self.modtool.use(fake_mod_path)
+        reset_module_caches()
+
+        # parsed easyconfigs are cached, so clear the cache before reprocessing the easyconfig
+        ecec._easyconfigs_cache.clear()
+
+        ecs, _ = parse_easyconfigs([(test_ec, False)])
+        # note: no 'retain_all_deps' here, since the whole point of 'first-available'
+        # is that no foo variant needs to be installed when a variant is available already
+        mod_names = [ec['full_mod_name'] for ec in resolve_dependencies(ecs, self.modtool)]
+        # neither of the foo variants needs to be installed in this case:
+        # the selected (i.e. first available) variant has an available module already,
+        # and the other variant should not be installed at all
+        self.assertNotIn(foo_mod_names[0], mod_names)
+        self.assertNotIn(foo_mod_names[1], mod_names)
+
+        # check that the list of lists of build dependencies (and parsed multi deps) has been filtered accordingly
+        ec = ecs[0]['ec']
+        self.assertEqual(len(ec['builddependencies']), 1)
+        self.assertEqual([d['full_mod_name'] for d in ec.get_parsed_multi_deps()[0]], [foo_mod_names[1]])
+
     def test_robot_archived_easyconfigs(self):
         """Test whether robot can pick up archived easyconfigs when asked."""
 

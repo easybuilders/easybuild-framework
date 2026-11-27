@@ -40,11 +40,11 @@ import os
 import sys
 
 from easybuild.base import fancylogger
-from easybuild.framework.easyconfig.easyconfig import EASYCONFIGS_ARCHIVE_DIR, ActiveMNS, process_easyconfig
+from easybuild.framework.easyconfig.easyconfig import EASYCONFIGS_ARCHIVE_DIR, ActiveMNS, EasyConfig, process_easyconfig
 from easybuild.framework.easyconfig.easyconfig import robot_find_easyconfig, verify_easyconfig_filename
 from easybuild.framework.easyconfig.tools import find_resolved_modules, skip_available
 from easybuild.tools.build_log import EasyBuildError, EasyBuildExit
-from easybuild.tools.config import build_option
+from easybuild.tools.config import MULTI_DEPS_MODE_FIRST_AVAILABLE, build_option
 from easybuild.tools.filetools import det_common_path_prefix, get_cwd, search_file
 from easybuild.tools.module_naming_scheme.easybuild_mns import EasyBuildMNS
 from easybuild.tools.module_naming_scheme.utilities import det_full_ec_version
@@ -352,6 +352,100 @@ def raise_error_missing_deps(missing_deps, extra_msg=None):
     raise EasyBuildError(error_msg, exit_code=EasyBuildExit.MISSING_DEPENDENCY)
 
 
+def filter_multi_deps_variants(easyconfigs, avail_modules):
+    """
+    Filter of dependencies designed for 'multi_deps' with --multi-deps-mode=first-available.
+
+    Retains only the first variant that is already available as module (installed in the system) or the first 
+    variant in the list if none of the variants is available.
+
+    The list of lists of 'builddependencies' of the corresponding EasyConfig instances is filtered accordingly,
+    so that the easyconfig is only iterated over the retained variant(s) during the build,
+    and unretained variants are removed from the (build) dependencies so that they are not resolved/installed.
+
+    This function is idempotent: filtering an easyconfig that has been filtered already results in no changes.
+
+    :param easyconfigs: list of parsed easyconfigs (dicts as produced by make_easyconfig_dict, or EasyConfig instances)
+    :param avail_modules: list of available module names
+    """
+    # modules that are (re)installed in this run should not count as available
+    being_installed = [p['full_mod_name'] for p in easyconfigs]
+    avail_modules = [m for m in avail_modules if m not in being_installed]
+
+    for entry in easyconfigs:
+        ec = entry.get('ec') if isinstance(entry, dict) else entry
+        if not isinstance(ec, EasyConfig):
+            continue
+
+        multi_deps = ec.get_ref('multi_deps')
+        if not multi_deps:
+            continue
+
+        builddeps = ec.get_ref('builddependencies')
+        if not (isinstance(builddeps, list) and builddeps and all(isinstance(x, list) for x in builddeps)):
+            # 'builddependencies' not in list-of-lists form, so there are no multi_deps variants to filter
+            continue
+
+        # parsed_multi_deps is a list of dependencies per iteration index;
+        # each list contains one parsed dependency per 'multi_deps' key, in the order the keys were listed
+        parsed_multi_deps = ec.get_parsed_multi_deps()
+        keys = list(multi_deps.keys())
+
+        def dep_mod_name(dep):
+            mod_name = dep.get('full_mod_name')
+            if mod_name is None:
+                mod_name = ActiveMNS().det_full_module_name(dep)
+            return mod_name
+
+        # select first variant for which a module is available, or the first one if none are available
+        selected_iters = {}
+        for j, key in enumerate(keys):
+            for it, iter_deps in enumerate(parsed_multi_deps):
+                dep = iter_deps[j]
+                mod_name = dep_mod_name(dep)
+                if mod_name in avail_modules:
+                    _log.info("Selecting variant %s of multi_deps entry '%s' for %s (module %s is available)",
+                              it, key, ec.full_mod_name, mod_name)
+                    selected_iters[key] = it
+                    break
+            else:
+                _log.info("No variant of multi_deps entry '%s' for %s has an available module, "
+                          "selecting first variant", key, ec.full_mod_name)
+                selected_iters[key] = 0
+
+        # ensure that the variants of all multi_deps keys share a common set of build dependencies
+        kept_sublists = [builddeps[it] for it in range(len(builddeps))
+                         if all(selected_iters[key] == it for key in keys)]
+        if not kept_sublists:
+            # selected variants don't share a common set of build dependencies
+            # (different 'multi_deps' keys selected different variants),
+            # so combine them with the build dependencies that are common to all iterations
+            common_builddeps = builddeps[0][len(keys):]
+            selected_deps = [parsed_multi_deps[selected_iters[key]][j] for j, key in enumerate(keys)]
+            kept_sublists = [selected_deps + common_builddeps]
+
+        # update build dependencies and parsed multi deps on the EasyConfig
+        # instance with the retained variants
+        ec['builddependencies'] = kept_sublists
+        ec.multi_deps = ec.get_parsed_multi_deps()
+
+        # also filter list of dependencies in easyconfig dict (if any),
+        # so that unretained variants are not resolved as dependencies;
+        # matching is done on module names, since the dependency dicts in the easyconfig dict
+        # are (templated) copies of the ones in the EasyConfig instance
+        if isinstance(entry, dict):
+            removed_mod_names = set()
+            for j, key in enumerate(keys):
+                for it, iter_deps in enumerate(parsed_multi_deps):
+                    if it != selected_iters[key]:
+                        removed_mod_names.add(dep_mod_name(iter_deps[j]))
+            if removed_mod_names:
+                entry['dependencies'] = [dep for dep in entry['dependencies']
+                                         if dep_mod_name(dep) not in removed_mod_names]
+            if 'builddependencies' in entry:
+                entry['builddependencies'] = kept_sublists
+
+
 def resolve_dependencies(easyconfigs, modtool, retain_all_deps=False, raise_error_missing_ecs=True):
     """
     Work through the list of easyconfigs to determine an optimal order
@@ -366,6 +460,12 @@ def resolve_dependencies(easyconfigs, modtool, retain_all_deps=False, raise_erro
     retain_all_deps = build_option('retain_all_deps') or retain_all_deps
 
     avail_modules = modtool.available()
+
+    # in 'first-available' mode for --multi-deps-mode, only the first available variant of each 'multi_deps'
+    # entry is used; keep the actual list of available modules around for that purpose,
+    # since the list below may be emptied when all dependencies should be retained
+    multi_deps_avail_modules = avail_modules
+
     if retain_all_deps:
         # assume that no modules are available when forced, to retain all dependencies
         avail_modules = []
@@ -383,6 +483,10 @@ def resolve_dependencies(easyconfigs, modtool, retain_all_deps=False, raise_erro
 
     totally_missing, missing_easyconfigs = [], []
 
+    # in 'first-available' mode, only the first available variant of each 'multi_deps' entry is used;
+    # other variants should not be resolved, installed, or iterated over
+    multi_deps_mode = build_option('multi_deps_mode')
+
     # resolve all dependencies, put a safeguard in place to avoid an infinite loop (shouldn't occur though)
     loopcnt = 0
     maxloopcnt = 10000
@@ -392,6 +496,11 @@ def resolve_dependencies(easyconfigs, modtool, retain_all_deps=False, raise_erro
         if loopcnt > maxloopcnt:
             raise EasyBuildError("Maximum loop cnt %s reached, so quitting (easyconfigs: %s, missing_easyconfigs: %s)",
                                  maxloopcnt, easyconfigs, missing_easyconfigs)
+
+        if multi_deps_mode == MULTI_DEPS_MODE_FIRST_AVAILABLE:
+            # newly discovered easyconfigs may have been added to the list in a previous pass;
+            # re-filtering is a no-op for easyconfigs that have been filtered already
+            filter_multi_deps_variants(easyconfigs, multi_deps_avail_modules)
 
         # first try resolving dependencies without using external dependencies
         last_processed_count = -1

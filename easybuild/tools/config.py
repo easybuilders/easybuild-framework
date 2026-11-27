@@ -184,6 +184,11 @@ OUTPUT_STYLE_NO_COLOR = 'no_color'
 OUTPUT_STYLE_RICH = 'rich'
 OUTPUT_STYLES = (OUTPUT_STYLE_AUTO, OUTPUT_STYLE_BASIC, OUTPUT_STYLE_NO_COLOR, OUTPUT_STYLE_RICH)
 
+# ways to handle dependencies listed in 'multi_deps' (see --multi-deps-mode build option)
+MULTI_DEPS_MODE_ALL_VERSIONS = 'all-versions'
+MULTI_DEPS_MODE_FIRST_AVAILABLE = 'first-available'
+MULTI_DEPS_MODES = (MULTI_DEPS_MODE_ALL_VERSIONS, MULTI_DEPS_MODE_FIRST_AVAILABLE)
+
 SEARCH_PATH_BIN_DIRS = ['bin']
 SEARCH_PATH_HEADER_DIRS = ['include']
 SEARCH_PATH_LIB_DIRS = ['lib', 'lib64']
@@ -452,6 +457,9 @@ BUILD_OPTIONS_CMDLINE = {
     ],
     DEFAULT_WAIT_ON_LOCK_INTERVAL: [
         'wait_on_lock_interval',
+    ],
+    MULTI_DEPS_MODE_ALL_VERSIONS: [
+        'multi_deps_mode',
     ],
     OUTPUT_STYLE_AUTO: [
         'output_style',
