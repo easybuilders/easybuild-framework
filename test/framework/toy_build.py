@@ -2034,6 +2034,25 @@ class ToyBuildTest(EnhancedTestCase):
             ]
             self.assertMultiRegex(patterns, logtxt, multi_line=True)
 
+    def test_toy_exts_parallel_with_hooks(self):
+        """Check that the parallel installer triggers both hooks for each extension."""
+        hooks_file = os.path.join(self.test_prefix, 'extension_hooks.py')
+        write_file(hooks_file, textwrap.dedent("""
+            def pre_single_extension_hook(ext):
+                print(f'extension hook: before {ext.name}')
+
+            def post_single_extension_hook(ext):
+                print(f'extension hook: after {ext.name}')
+        """))
+
+        stdout, _ = self._test_toy_exts_common(
+            args=['--parallel-extensions-install', f'--hooks={hooks_file}'],
+        )
+        events = re.findall(r'^extension hook: (before|after) (.+)$', stdout, re.M)
+        self.assertEqual(len(events), 8)
+        for name in ('ls', 'bar', 'barbar', 'toy'):
+            self.assertEqual([when for when, ext in events if ext == name], ['before', 'after'])
+
     def test_toy_exts_parallel(self):
         """
         Test parallel installation of extensions (--parallel-extensions-install)
