@@ -308,7 +308,7 @@ class ParallelBuildTest(EnhancedTestCase):
         """Test build_easyconfigs_in_parallel(), using (mocked) Slurm as backend for --job."""
 
         # install mocked versions of 'sbatch' and 'scontrol' commands
-        self.setup_fake_binary('sbatch', cleandoc("""
+        sbatch = self.setup_fake_binary('sbatch', cleandoc("""
             if [[ $1 == '--version' ]]; then
                 echo "slurm 17.0"
             else
@@ -355,7 +355,14 @@ class ParallelBuildTest(EnhancedTestCase):
         }
         self.assertEqual(jobs[1].job_specs, expected)
 
-        write_file(sbatch, MOCKED_SBATCH[:-3] + "\n    echo 'sbatch: submission failed' >&2\n    exit 1\nfi")
+        self.setup_fake_binary(sbatch, """
+            if [[ $1 == '--version' ]]; then
+                echo "slurm 17.0"
+            else
+                echo 'sbatch: submission failed' >&2
+                exit 1
+            fi
+        """)
         with self.mocked_stdout():
             self.assertRaisesRegex(EasyBuildError, "Submitting job '.*' failed", build_easyconfigs_in_parallel,
                                    "echo '%(spec)s'", ordered_ecs, prepare_first=False)
