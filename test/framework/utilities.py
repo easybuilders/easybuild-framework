@@ -40,7 +40,7 @@ import unittest
 from contextlib import contextmanager
 from importlib import reload
 from pathlib import Path
-from typing import List, Optional, Pattern, Union
+from typing import Optional, Pattern, Sequence, Union
 
 from test.framework import TEST_DIR, TEST_ECS_DIR, TEST_MODULES_DIR
 
@@ -475,7 +475,7 @@ class EnhancedTestCase(TestCase):
             os.environ['PATH'] = join_path_var([fake_path] + paths)
         return fake_binary
 
-    def assertMultiRegex(self, regexs: List[Union[str, Pattern]], txt: str,
+    def assertMultiRegex(self, regexs: Sequence[Union[str, Pattern]], txt: str,
                          multi_line: bool = False) -> None:
         """Helper function to assert presence of list of regex patterns in a text
         param: regexs: list of regex patterns to check for
@@ -488,7 +488,7 @@ class EnhancedTestCase(TestCase):
             else:
                 self.assertRegex(txt, regex)
 
-    def assertNotMultiRegex(self, regexs: List[Union[str, Pattern]], txt: str,
+    def assertNotMultiRegex(self, regexs: Sequence[Union[str, Pattern]], txt: str,
                             multi_line: bool = True) -> None:
         """Helper function to assert absence of list of regex patterns in a text
         param: regexs: list of regex patterns to check for
