@@ -356,7 +356,7 @@ def filter_multi_deps_variants(easyconfigs, avail_modules):
     """
     Filter of dependencies designed for 'multi_deps' with --multi-deps-mode=first-available.
 
-    Retains only the first variant that is already available as module (installed in the system) or the first 
+    Retains only the first variant that is already available as module (installed in the system) or the first
     variant in the list if none of the variants is available.
 
     The list of lists of 'builddependencies' of the corresponding EasyConfig instances is filtered accordingly,
