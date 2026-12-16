@@ -1615,14 +1615,12 @@ class EasyConfig:
                     elif isinstance(dep_entry, (list, tuple)) and len(dep_entry) == 2:
                         version, versionsuffix = dep_entry
                         if not isinstance(version, str) or not isinstance(versionsuffix, str):
-                            raise EasyBuildError("Invalid entry in multi_deps for %s: %s "
-                                                 "(entries should be version strings or (version, versionsuffix) tuples)",
-                                                 key, dep_entry)
+                            raise EasyBuildError("Invalid entry in multi_deps for %s: %s (entries should be "
+                                                 "version strings or (version, versionsuffix) tuples)", key, dep_entry)
                         dep_spec = (key, version, versionsuffix)
                     else:
-                        raise EasyBuildError("Invalid entry in multi_deps for %s: %s "
-                                             "(entries should be version strings or (version, versionsuffix) tuples)",
-                                             key, dep_entry)
+                        raise EasyBuildError("Invalid entry in multi_deps for %s: %s (entries should be version "
+                                             "strings or (version, versionsuffix) tuples)", key, dep_entry)
                     build_iter_deps.append(dep_spec)
                 self['builddependencies'].append(build_iter_deps + builddeps)
 
