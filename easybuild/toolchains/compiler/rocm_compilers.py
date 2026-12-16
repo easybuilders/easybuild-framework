@@ -88,7 +88,7 @@ class ROCmCompilers(LLVMCompilers):
 
         # The HIP module sets $HIP_CLANG_PATH to the bin directory of the real ROCm-LLVM installation. Both hipcc and
         # hipconfig use this (if it is set) to find the compiler. The result is that these find the real compiler, not
-        # the compiler wrapper. Thus build systems (e.g. CMake's CMakeDeteremineHIPCompiler.cmake) that rely on hipcc/
+        # the compiler wrapper. Thus build systems (e.g. CMake's CMakeDetermineHIPCompiler.cmake) that rely on hipcc/
         # hipconfig to find the compiler will bypass the wrapper and the build won't contain RPATHs.
         # To resolve this, we set the HIP_CLANG_PATH to the compiler wrappers. We do this conditionally, only if
         # HIP_CLANG_PATH was set, to avoid introducing HIP-related variables in a build environment that has nothing
