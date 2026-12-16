@@ -86,15 +86,13 @@ class ROCmCompilers(LLVMCompilers):
                 write_file(new_wrapper, new_wrapper_txt)
                 self.log.info(f"Extra RPATH compiler wrapper created for {new_compiler_cmd}")
 
-        # The HIP module sets $HIP_CLANG_PATH to the bin directory of the real ROCm-LLVM installation. hipcc runs the
-        # compiler found there, and so do hipconfig (hipconfig --hipclangpath) and, through that, CMake's HIP language
-        # support. That bypasses the RPATH wrappers created above, so anything compiled/linked as HIP code ends up
-        # without RPATH entries.
-        # Point $HIP_CLANG_PATH to the directory with the RPATH wrappers (which include clang++) instead.
-        # This is deliberately conditional on $HIP_CLANG_PATH already being set, i.e. on the HIP module being loaded
-        # (as a dependency): we should not introduce HIP-related variables in the build environment of
-        # software that has nothing to do with HIP, as tools may take their presence as a sign that HIP is available.
-        # The HIP module is loaded before the RPATH wrappers are prepared, so this value is not overwritten by it.
+        # The HIP module sets $HIP_CLANG_PATH to the bin directory of the real ROCm-LLVM installation. Both hipcc and
+        # hipconfig use this (if it is set) to find the compiler. The result is that these find the real compiler, not
+        # the compiler wrapper. Thus build systems (e.g. CMake's CMakeDeteremineHIPCompiler.cmake) that rely on hipcc/
+        # hipconfig to find the compiler will bypass the wrapper and the build won't contain RPATHs.
+        # To resolve this, we set the HIP_CLANG_PATH to the compiler wrappers. We do this conditionally, only if 
+        # HIP_CLANG_PATH was set, to avoid introducing HIP-related variables in a build environment that has nothing 
+        # to do with HIP (otherwise, build systems might erroneously enable HIP support)
         if os.getenv('HIP_CLANG_PATH'):
             cxx_wrapper = which(self.COMPILER_CXX)
             wrappers_dir = os.path.dirname(cxx_wrapper)
