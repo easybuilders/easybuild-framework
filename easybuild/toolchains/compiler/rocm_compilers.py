@@ -93,6 +93,7 @@ class ROCmCompilers(LLVMCompilers):
         # To resolve this, we set the HIP_CLANG_PATH to the compiler wrappers. We do this conditionally, only if 
         # HIP_CLANG_PATH was set, to avoid introducing HIP-related variables in a build environment that has nothing 
         # to do with HIP (otherwise, build systems might erroneously enable HIP support)
+        # Original issue: https://github.com/easybuilders/easybuild-easyconfigs/pull/25637#issuecomment-4236606787
         if os.getenv('HIP_CLANG_PATH'):
             cxx_wrapper = which(self.COMPILER_CXX)
             wrappers_dir = os.path.dirname(cxx_wrapper)
