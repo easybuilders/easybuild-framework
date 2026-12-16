@@ -141,6 +141,12 @@ class OutputTest(EnhancedTestCase):
 
         self.assertRaisesRegex(EasyBuildError, "Unknown color: nosuchcolor", colorize, 'test', 'nosuchcolor')
 
+        update_build_option('output_style', 'no-color')
+        for color in ('blue', 'cyan', 'green', 'purple', 'red', 'yellow'):
+            self.assertEqual(colorize('test', 'yellow'), 'test')
+
+        self.assertRaisesRegex(EasyBuildError, "Unknown color: nosuchcolor", colorize, 'test', 'nosuchcolor')
+
     def test_colorize_rich(self):
         """
         Test colorize function
