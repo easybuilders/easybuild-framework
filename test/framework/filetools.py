@@ -2395,6 +2395,65 @@ class FileToolsTest(EnhancedTestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.test_prefix, 'GCC-4.6.3.eb')))
         self.assertEqual(txt, '')
 
+    def test_copy_symlinks(self):
+        """Test whether copy_dir preserves symlinks if target directory already exists and symlinks=True is used."""
+        srcdir = os.path.join(self.test_prefix, 'src')
+        target_dir = os.path.join(self.test_prefix, 'target')
+        links = {
+            'file_link': 'file.txt',
+            'dir_link': 'realdir',
+            'broken_link': 'no_such_file',
+        }
+        for subdir in ('', 'subdir'):
+            ft.write_file(os.path.join(srcdir, subdir, 'file.txt'), 'test123')
+            ft.mkdir(os.path.join(srcdir, subdir, 'realdir'))
+            for link, link_target in links.items():
+                os.symlink(link_target, os.path.join(srcdir, subdir, link))
+
+        def copy_and_check():
+            """Copy to existing target directory, and check whether symlinks are preserved."""
+            ft.copy_dir(srcdir, target_dir, symlinks=True, dirs_exist_ok=True)
+            for subdir in ('', 'subdir'):
+                for link, link_target in links.items():
+                    link_path = os.path.join(target_dir, subdir, link)
+                    self.assertTrue(os.path.islink(link_path), f"{link_path} should be a symlink")
+                    self.assertEqual(os.readlink(link_path), link_target)
+
+        ft.mkdir(os.path.join(target_dir, 'subdir'), parents=True)
+        copy_and_check()
+
+        # existing files and symlinks are replaced
+        for link in ('file_link', 'broken_link'):
+            ft.remove_file(os.path.join(target_dir, link))
+        ft.write_file(os.path.join(target_dir, 'file_link'), 'to be replaced')
+        os.symlink('other_missing_file', os.path.join(target_dir, 'broken_link'))
+        copy_and_check()
+
+        # existing directory is not replaced
+        dir_link = os.path.join(target_dir, 'dir_link')
+        ft.remove_file(dir_link)
+        ft.mkdir(dir_link)
+        self.assertRaisesRegex(EasyBuildError, "there already is a folder", copy_and_check)
+        self.assertTrue(os.path.isdir(dir_link) and not os.path.islink(dir_link))
+
+        # file is not replaced by a symlink that points to that same file
+        real_file = os.path.join(self.test_prefix, 'real', 'data.txt')
+        ft.write_file(real_file, 'precious')
+        link_path = os.path.join(self.test_prefix, 'link_to_real', 'data.txt')
+        ft.mkdir(os.path.dirname(link_path))
+        os.symlink(real_file, link_path)
+        ft.copy(link_path, os.path.dirname(real_file), symlinks=True)
+        self.assertFalse(os.path.islink(real_file))
+        self.assertEqual(ft.read_file(real_file), 'precious')
+
+        # no actual copying in dry run mode
+        init_config(build_options={'extended_dry_run': True, 'silent': False})
+        with self.mocked_stdout():
+            ft.copy(os.path.join(srcdir, 'file_link'), self.test_prefix, symlinks=True)
+            txt = self.get_stdout()
+        self.assertFalse(os.path.islink(os.path.join(self.test_prefix, 'file_link')))
+        self.assertRegex(txt, "^copied symlink .*/src/file_link to .*/file_link")
+
     def test_get_cwd(self):
         """Test get_cwd"""
         toy_dir = os.path.join(self.test_prefix, "test_get_cwd_dir")
