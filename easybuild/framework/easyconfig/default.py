@@ -175,7 +175,9 @@ DEFAULT_CONFIG = {
     'dependencies': [[], ("List of dependencies. Architecture-specific versions are supported "
                           "with 'False' to exclude the dependency"), DEPENDENCIES],
     'hiddendependencies': [[], "List of dependencies available as hidden modules", DEPENDENCIES],
-    'multi_deps': [{}, "Dict of lists of dependency versions over which to iterate", DEPENDENCIES],
+    'multi_deps': [{}, ("Dict of lists of dependency versions over which to iterate; "
+                        "entries can be version strings, or (version, versionsuffix) tuples to select a "
+                        "specific variant of a dependency"), DEPENDENCIES],
     'multi_deps_load_default': [True, "Load module for first version listed in multi_deps by default", DEPENDENCIES],
     'osdependencies': [[], "OS dependencies that should be present on the system", DEPENDENCIES],
     'moddependpaths': [None, "Absolute path(s) to prepend to MODULEPATH before loading dependencies", DEPENDENCIES],
