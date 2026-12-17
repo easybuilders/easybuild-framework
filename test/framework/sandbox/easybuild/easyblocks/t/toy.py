@@ -81,9 +81,9 @@ class EB_toy(ExtensionEasyBlock):
         """
         Prepare for installing toy extensions.
         """
-        # insert new packages by building them with RPackage
+        # insert new packages by building them with Toy_Extension
         self.cfg['exts_defaultclass'] = "Toy_Extension"
-        self.cfg['exts_filter'] = ("%(ext_name)s", "")
+        self.cfg['exts_filter'] = self.cfg.get('exts_filter', resolve=False) or ("%(ext_name)s", "")
 
     def run_all_steps(self, *args, **kwargs):
         """
