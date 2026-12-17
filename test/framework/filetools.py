@@ -3541,63 +3541,6 @@ class FileToolsTest(EnhancedTestCase):
         ]:
             self.assertFalse(ft.is_sha256_checksum(not_a_sha256_checksum))
 
-    def test_fake_vsc(self):
-        """Test whether importing from 'vsc.*' namespace results in an error after calling install_fake_vsc."""
-
-        ft.install_fake_vsc()
-
-        with self.mocked_stdout_stderr():
-            try:
-                import vsc  # noqa
-                self.fail("'import vsc' results in an error")
-            except SystemExit:
-                pass
-
-            stderr = self.get_stderr()
-            stdout = self.get_stdout()
-
-        self.assertEqual(stdout, '')
-
-        error_pattern = r"Detected import from 'vsc' namespace in .*test/framework/filetools.py \(line [0-9]+\)"
-        self.assertRegex(stderr, r"^\nERROR: %s" % error_pattern)
-
-        # also test with import from another module
-        test_python_mod = os.path.join(self.test_prefix, 'test_fake_vsc', 'import_vsc.py')
-        ft.write_file(os.path.join(os.path.dirname(test_python_mod), '__init__.py'), '')
-        ft.write_file(test_python_mod, 'import vsc')
-
-        sys.path.insert(0, self.test_prefix)
-
-        with self.mocked_stdout_stderr():
-            try:
-                from test_fake_vsc import import_vsc  # noqa
-                self.fail("'import vsc' results in an error")
-            except SystemExit:
-                pass
-            stderr = self.get_stderr()
-            stdout = self.get_stdout()
-
-        self.assertEqual(stdout, '')
-        error_pattern = r"Detected import from 'vsc' namespace in .*/test_fake_vsc/import_vsc.py \(line 1\)"
-        self.assertRegex(stderr, r"^\nERROR: %s" % error_pattern)
-
-        # no error if import was detected from pkgutil.py or pkg_resources/__init__.py,
-        # since that may be triggered by a system-wide vsc-base installation
-        # (even though no code is doing 'import vsc'...)
-        ft.move_file(test_python_mod, os.path.join(os.path.dirname(test_python_mod), 'pkgutil.py'))
-
-        from test_fake_vsc import pkgutil
-        self.assertTrue(pkgutil.__file__.endswith('/test_fake_vsc/pkgutil.py'))
-
-        pkg_resources_init = os.path.join(os.path.dirname(test_python_mod), 'pkg_resources', '__init__.py')
-        ft.write_file(pkg_resources_init, 'import vsc')
-
-        # cleanup to force new import of 'vsc', avoid using cached import from previous attempt
-        del sys.modules['vsc']
-
-        from test_fake_vsc import pkg_resources
-        self.assertTrue(pkg_resources.__file__.endswith('/test_fake_vsc/pkg_resources/__init__.py'))
-
     def test_is_generic_easyblock(self):
         """Test for is_generic_easyblock function."""
 

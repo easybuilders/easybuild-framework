@@ -23,7 +23,7 @@
 # along with EasyBuild.  If not, see <http://www.gnu.org/licenses/>.
 #
 """
-Shared module for vsc software testing
+Shared module for EasyBuild unit tests
 
 TestCase: use instead of unittest TestCase
    from easybuild.base.testing import TestCase
