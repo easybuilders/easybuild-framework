@@ -218,7 +218,7 @@ def sanitize_env():
       they are irrelevant (and potentially harmful) when installing Python packages.
 
       Note that this is not an airtight protection against the Python being used in the build/install procedure
-      picking up non-stdlib Python packages (e.g., setuptools, vsc-base, ...), thanks to the magic of .pth files,
+      picking up non-stdlib Python packages, e.g. setuptools, thanks to the magic of .pth files,
       cfr. https://docs.python.org/2/library/site.html .
     """
 
