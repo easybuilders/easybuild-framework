@@ -2486,6 +2486,8 @@ class EasyBlock:
                               silent=self.silent, log=self.log)
 
                     if install:
+                        run_hook(SINGLE_EXTENSION, self.hooks, pre_step_hook=True, args=[ext])
+                        change_dir(self.orig_workdir)
                         if self.dry_run:
                             self.dry_run_msg(f"\n* installing extension {ext.name} {ext.version} using "
                                              f"'{ext.__class__.__name__}' easyblock\n")
@@ -2525,6 +2527,7 @@ class EasyBlock:
                             running_exts.remove(ext)
                             installed_ext_names.append(ext.name)
                             update_exts_progress_bar_helper(running_exts, 1)
+                            run_hook(SINGLE_EXTENSION, self.hooks, post_step_hook=True, args=[ext])
                         else:
                             raise_run_shell_cmd_error(res)
                     else:
