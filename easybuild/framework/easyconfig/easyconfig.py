@@ -1935,6 +1935,8 @@ class EasyConfig:
     def __setitem__(self, key, value):
         """Set value of specified easyconfig parameter (help text & co is left untouched)"""
         if key in self._config:
+            if key == 'extension_name' and value and re.search(r'%\(\w+\)s', value):
+                raise EasyBuildError(f"'extension_name' must not contain templates. Got: '{value}'")
             self._config[key][0] = value
         else:
             raise EasyBuildError("Use of unknown easyconfig parameter '%s' when setting parameter value to '%s'",
@@ -2229,9 +2231,10 @@ def resolve_template(value, tmpl_dict, expect_resolved=True):
                             new_tmpl, ver = DEPRECATED_EASYCONFIG_TEMPLATES[old_tmpl]
                             _log.deprecated(f"Easyconfig template '{old_tmpl}' is deprecated, use '{new_tmpl}' instead",
                                             ver)
-                except KeyError:
+                except KeyError as err:
                     if expect_resolved:
                         msg = (f'Failed to resolve all templates in "{value}" using template dictionary: {tmpl_dict}. '
+                               f'Missing is (at least) %({err.args[0]})s. '
                                'This might cause failures or unexpected behavior, '
                                'check for correct escaping if this is intended!')
                         if build_option('allow_unresolved_templates'):

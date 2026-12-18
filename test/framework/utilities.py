@@ -34,12 +34,13 @@ import os
 import re
 import shutil
 import sys
+import stat
 import tempfile
 import unittest
 from contextlib import contextmanager
 from importlib import reload
 from pathlib import Path
-from typing import List, Pattern, Union
+from typing import Optional, Pattern, Sequence, Union
 
 from test.framework import TEST_DIR, TEST_ECS_DIR, TEST_MODULES_DIR
 
@@ -55,8 +56,9 @@ from easybuild.main import main
 from easybuild.tools import config
 from easybuild.tools.config import GENERAL_CLASS, Singleton, module_classes
 from easybuild.tools.configobj import ConfigObj
-from easybuild.tools.environment import modify_env
-from easybuild.tools.filetools import copy_dir, mkdir, read_file, which
+from easybuild.tools.environment import join_path_var, modify_env
+from easybuild.tools.filetools import adjust_permissions, copy_dir, mkdir, read_file, which, write_file
+from easybuild.tools.loose_version import LooseVersion
 from easybuild.tools.modules import curr_module_paths, modules_tool, ModulesTool, reset_module_caches
 from easybuild.tools.options import CONFIG_ENV_VAR_PREFIX, EasyBuildOptions, set_tmpdir
 
@@ -222,7 +224,7 @@ class EnhancedTestCase(TestCase):
     def disallow_deprecated_behaviour(self):
         """trip *all* log.deprecated statements by setting deprecation version ridiculously high"""
         os.environ['EASYBUILD_DEPRECATED'] = '10000000'
-        eb_build_log.CURRENT_VERSION = os.environ['EASYBUILD_DEPRECATED']
+        eb_build_log.CURRENT_VERSION = LooseVersion(os.environ['EASYBUILD_DEPRECATED'])
 
     def allow_deprecated_behaviour(self):
         """Restore EasyBuild version to what it was originally, to allow triggering deprecated behaviour."""
@@ -409,7 +411,7 @@ class EnhancedTestCase(TestCase):
             os.path.join(mpi_pref, 'OpenBLAS', '0.2.20'),
             os.path.join(mpi_pref, 'ScaLAPACK', '2.0.2-OpenBLAS-0.2.20'),
         ]:
-            for line in fileinput.input(modfile, inplace=1):
+            for line in fileinput.input(modfile, inplace=True):
                 line = re.sub(r"(module\s*use\s*)/tmp/modules/all",
                               r"\1%s/modules/all" % self.test_installpath,
                               line)
@@ -449,13 +451,32 @@ class EnhancedTestCase(TestCase):
             os.path.join(mod_prefix, 'Core', 'compiler', 'GCC', '6.4.0-2.28'),
             os.path.join(mod_prefix, 'Compiler', 'GCC', '6.4.0-2.28', 'mpi', 'OpenMPI', '2.1.2'),
         ]:
-            for line in fileinput.input(modfile, inplace=1):
+            for line in fileinput.input(modfile, inplace=True):
                 line = re.sub(r"(module\s*use\s*)/tmp/modules/all",
                               r"\1%s/modules/all" % self.test_installpath,
                               line)
                 sys.stdout.write(line)
 
-    def assertMultiRegex(self, regexs: List[Union[str, Pattern]], txt: str,
+    def setup_fake_binary(self, binary_name: str, content: Optional[str] = None) -> str:
+        """Create an executable script with the given name and makes it available in $PATH
+
+        Content is the scripts content (including shebang), defaults to a bash script that simply prints its arguments
+        Return its full path.
+        """
+        if content is None:
+            # Code for a bash script that prints each passed argument on a new line
+            content = '#!/bin/bash\nfor arg in "$@"; do echo "$arg"; done'
+
+        fake_path = os.path.join(self.test_prefix, 'fake')
+        fake_binary = os.path.join(fake_path, binary_name)
+        write_file(fake_binary, content)
+        adjust_permissions(fake_binary, stat.S_IXUSR)
+        paths = os.environ.get('PATH', '').split(os.path.pathsep)
+        if fake_path not in paths:
+            os.environ['PATH'] = join_path_var([fake_path] + paths)
+        return fake_binary
+
+    def assertMultiRegex(self, regexs: Sequence[Union[str, Pattern]], txt: str,
                          multi_line: bool = False) -> None:
         """Helper function to assert presence of list of regex patterns in a text
         param: regexs: list of regex patterns to check for
@@ -468,7 +489,7 @@ class EnhancedTestCase(TestCase):
             else:
                 self.assertRegex(txt, regex)
 
-    def assertNotMultiRegex(self, regexs: List[Union[str, Pattern]], txt: str,
+    def assertNotMultiRegex(self, regexs: Sequence[Union[str, Pattern]], txt: str,
                             multi_line: bool = True) -> None:
         """Helper function to assert absence of list of regex patterns in a text
         param: regexs: list of regex patterns to check for

@@ -1347,14 +1347,16 @@ class EasyConfigTest(EnhancedTestCase):
     def test_ec_method_resolve_template(self):
         """Test the `resolve_template` method of easyconfig instances."""
         # don't use any escaping insanity here, since it is templated itself
-        self.contents = textwrap.dedent("""
+        installopts = "PREFIX=%(installdir)s FOO=%(builddir)s"
+
+        self.contents = textwrap.dedent(f"""
             easyblock = "ConfigureMake"
             name = "PI"
             version = "3.14"
             homepage = "http://example.com"
             description = "test easyconfig %(name)s version %(version_major)s"
             toolchain = SYSTEM
-            installopts = "PREFIX=%(installdir)s"
+            installopts = "{installopts}"
         """)
         self.prep()
         ec = EasyConfig(self.eb_file, validate=False)
@@ -1368,22 +1370,20 @@ class EasyConfigTest(EnhancedTestCase):
         self.assertIn('%', description, 'Description needs a template for the next test')
         self.assertEqual(ec.resolve_template(description), ec['description'])
 
-        val = "PREFIX=%(installdir)s"
-
         # by default unresolved template value triggers an error being raised
-        error_pattern = "Failed to resolve all templates"
-        self.assertRaisesRegex(EasyBuildError, error_pattern, ec.resolve_template, val)
+        error_pattern = r"Failed to resolve all templates.*Missing is \(at least\) %\(installdir\)s"
+        self.assertRaisesRegex(EasyBuildError, error_pattern, ec.resolve_template, installopts)
         self.assertRaisesRegex(EasyBuildError, error_pattern, ec.get, 'installopts')
 
         # this can be (temporarily) disabled
         with ec.allow_unresolved_templates():
             self.assertFalse(ec.expect_resolved_template_values)
-            self.assertEqual(ec.resolve_template(val), val)
-            self.assertEqual(ec['installopts'], val)
+            self.assertEqual(ec.resolve_template(installopts), installopts)
+            self.assertEqual(ec['installopts'], installopts)
 
         # Enforced again
         self.assertTrue(ec.expect_resolved_template_values)
-        self.assertRaisesRegex(EasyBuildError, error_pattern, ec.resolve_template, val)
+        self.assertRaisesRegex(EasyBuildError, error_pattern, ec.resolve_template, installopts)
         self.assertRaisesRegex(EasyBuildError, error_pattern, ec.get, 'installopts')
 
     def test_templating_cuda_toolchain(self):
@@ -1504,7 +1504,7 @@ class EasyConfigTest(EnhancedTestCase):
         self.assertEqual(len(doc.split('\n')), sum([2 * len(temps) - 1] + [len(x) for x in temps]))
 
     def test_start_dir_template(self):
-        """Test the %(startdir)s template"""
+        """Test the %(start_dir)s template"""
 
         ec = process_easyconfig(TOY_EC)[0]
 
@@ -3569,6 +3569,10 @@ class EasyConfigTest(EnhancedTestCase):
 
         expected = {
             'bitbucket_account': 'gzip',
+            'extension_name': 'gzip',
+            'extension_name_letter': 'g',
+            'extension_name_letterlower': 'g',
+            'extension_namelower': 'gzip',
             'github_account': 'gzip',
             'module_name': 'gzip/1.5-foss-2018a',
             'name': 'gzip',
@@ -3646,6 +3650,10 @@ class EasyConfigTest(EnhancedTestCase):
 
         expected = {
             'bitbucket_account': 'toy',
+            'extension_name': 'toy',
+            'extension_name_letter': 't',
+            'extension_name_letterlower': 't',
+            'extension_namelower': 'toy',
             'github_account': 'toy',
             'javamajver': '1',
             'javaminver': '8',
@@ -3714,6 +3722,10 @@ class EasyConfigTest(EnhancedTestCase):
         self.assertRegex(arch, arch_regex)
 
         expected = {
+            'extension_name': 'foo',
+            'extension_name_letter': 'f',
+            'extension_name_letterlower': 'f',
+            'extension_namelower': 'foo',
             'module_name': None,
             'name': 'foo',
             'namelower': 'foo',
@@ -3742,6 +3754,68 @@ class EasyConfigTest(EnhancedTestCase):
         del expected['version_patch']
         expected['version'] = '1.2'
         self.assertEqual(res, expected)
+
+    def test_extension_name_templates(self):
+        """Test %(extension_name*)s template values."""
+        # case 1: extension_name unset -> %(extension_name*)s falls back to %(name*)s
+        config = {'name': 'Software-python', 'version': '1.0'}
+        res = template_constant_dict(config)
+        self.assertEqual(res['extension_name'], 'Software-python')
+        self.assertEqual(res['extension_namelower'], 'software-python')
+        self.assertEqual(res['extension_name_letter'], 'S')
+        self.assertEqual(res['extension_name_letterlower'], 's')
+
+        # case 2: extension_name set to None -> Same as 1
+        config = {'name': 'Software-python', 'version': '1.0', 'extension_name': None}
+        res = template_constant_dict(config)
+        self.assertEqual(res['extension_name'], 'Software-python')
+        self.assertEqual(res['extension_namelower'], 'software-python')
+        self.assertEqual(res['extension_name_letter'], 'S')
+        self.assertEqual(res['extension_name_letterlower'], 's')
+
+        # case 3: extension_name explicitly set -> %(extension_name*)s uses the override
+        config = {'name': 'Software-python', 'version': '1.0', 'extension_name': 'Package'}
+        res = template_constant_dict(config)
+        self.assertEqual(res['extension_name'], 'Package')
+        self.assertEqual(res['extension_namelower'], 'package')
+        self.assertEqual(res['extension_name_letter'], 'P')
+        self.assertEqual(res['extension_name_letterlower'], 'p')
+
+        # Check that the templates are resolved by collect_exts_file_info and extension instances
+        self.contents = textwrap.dedent("""
+            name = "toy"
+            version = "3.14"
+            homepage = "http://example.com"
+            description = "test easyconfig"
+            toolchain = SYSTEM
+            exts_list = [
+               ("Plain", "2.0", {
+                   'easyblock': 'Toy_Extension',
+                   'sources': ['%(extension_name)s-%(extension_name_letter)s.zip'],
+                   'patches': ['%(extension_namelower)s-%(extension_name_letterlower)s.patch'],
+                   'configopts': '%(extension_name)s=%(extension_name_letter)s',
+               }),
+               ("Renamed", "2.0", {
+                   'easyblock': 'Toy_Extension',
+                   'extension_name': 'MyExt',
+                   'sources': ['%(extension_name)s-%(extension_name_letter)s.zip'],
+                   'patches': ['%(extension_namelower)s-%(extension_name_letterlower)s.patch'],
+                   'configopts': '%(extension_name)s=%(extension_name_letter)s',
+               }),
+            ]
+        """)
+        self.prep()
+        eb = EasyBlock(EasyConfig(self.eb_file))
+        exts_sources = eb.collect_exts_file_info(fetch_files=False, verify_checksums=False)
+        eb.init_ext_instances()
+        plain_ext = eb.ext_instances[0]
+        renamed_ext = eb.ext_instances[1]
+        self.assertEqual(exts_sources[0]['sources'][0], 'Plain-P.zip')
+        self.assertEqual(exts_sources[0]['patches'][0]['name'], 'plain-p.patch')
+        self.assertEqual(exts_sources[1]['sources'][0], 'MyExt-M.zip')
+        self.assertEqual(exts_sources[1]['patches'][0]['name'], 'myext-m.patch')
+        self.assertEqual(plain_ext.cfg['configopts'], 'Plain=P')
+        self.assertEqual(renamed_ext.cfg['configopts'], 'MyExt=M')
 
     def test_parse_deps_templates(self):
         """Test whether handling of templates defined by dependencies is done correctly."""
@@ -5072,6 +5146,7 @@ class EasyConfigTest(EnhancedTestCase):
             'cuda_int_semicolon_sep': '65;70',
             'cuda_sm_comma_sep': 'sm_65,sm_70',
             'cuda_sm_space_sep': 'sm_65 sm_70',
+            'cuda_cc_gencode': '-gencode arch=compute_65,code=sm_65 -gencode arch=compute_70,code=sm_70',
         }
         for key in cuda_template_values:
             self.assertRaisesRegex(EasyBuildError, error_pattern % key, ec.get_cuda_cc_template_value, key)
@@ -5287,8 +5362,10 @@ class EasyConfigTest(EnhancedTestCase):
         ec = EasyConfig(test_ec)
 
         self.assertEqual(ec.get_ref('description'), "name: %(name)s, version: %(version)s, pyshortver: %(pyshortver)s")
-        error_pattern = r"Failed to resolve all templates in.* %\(pyshortver\)s.* using template dictionary:"
-        self.assertRaisesRegex(EasyBuildError, error_pattern, ec.__getitem__, 'description')
+        error_pattern = r"Failed to resolve all templates in.* %\(pyshortver\)s.* using template dictionary: "
+        error_pattern += r".*Missing is \(at least\) %\(pyshortver\)s."
+        with self.assertRaisesRegex(EasyBuildError, error_pattern):
+            ec['description']  # pylint: disable=pointless-statement
 
         # EasyBuild can be configured to allow unresolved templates
         update_build_option('allow_unresolved_templates', True)
