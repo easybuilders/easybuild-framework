@@ -3054,53 +3054,6 @@ def diff_files(path1, path2):
     return ''.join(difflib.unified_diff(file1_lines, file2_lines, fromfile=path1, tofile=path2))
 
 
-def install_fake_vsc():
-    """
-    Put fake 'vsc' Python package in place, to catch easyblocks/scripts that still import from vsc.* namespace
-    (vsc-base & vsc-install were ingested into the EasyBuild framework for EasyBuild 4.0,
-     see https://github.com/easybuilders/easybuild-framework/pull/2708)
-    """
-    # note: install_fake_vsc is called before parsing configuration, so avoid using functions that use build_option,
-    # like mkdir, write_file, ...
-    fake_vsc_path = os.path.join(tempfile.mkdtemp(prefix='fake_vsc_'))
-
-    fake_vsc_init = '\n'.join([
-        'import os',
-        'import sys',
-        'import inspect',
-        '',
-        'stack = inspect.stack()',
-        'filename, lineno = "UNKNOWN", "UNKNOWN"',
-        '',
-        'for frame in stack[1:]:',
-        '    _, cand_filename, cand_lineno, _, code_context, _ = frame',
-        '    if code_context:',
-        '        filename, lineno = cand_filename, cand_lineno',
-        '        break',
-        '',
-        '# ignore imports from pkgutil.py (part of Python standard library)',
-        '# or from pkg_resources/__init__.py (setuptools),',
-        '# which may happen due to a system-wide installation of vsc-base',
-        '# even if it is not actually actively used...',
-        'if os.path.basename(filename) != "pkgutil.py" and not filename.endswith("pkg_resources/__init__.py"):',
-        '    error_msg = "\\nERROR: Detected import from \'vsc\' namespace in %s (line %s)\\n" % (filename, lineno)',
-        '    error_msg += "vsc-base & vsc-install were ingested into the EasyBuild framework in EasyBuild v4.0\\n"',
-        '    error_msg += "The functionality you need may be available in the \'easybuild.base.*\' namespace.\\n"',
-        '    sys.stderr.write(error_msg)',
-        '    sys.exit(1)',
-    ])
-
-    fake_vsc_init_path = os.path.join(fake_vsc_path, 'vsc', '__init__.py')
-    if not os.path.exists(os.path.dirname(fake_vsc_init_path)):
-        os.makedirs(os.path.dirname(fake_vsc_init_path))
-    with open_file(fake_vsc_init_path, 'w') as fp:
-        fp.write(fake_vsc_init)
-
-    sys.path.insert(0, fake_vsc_path)
-
-    return fake_vsc_path
-
-
 def get_easyblock_class_name(path: PathOrStr):
     """Check that file is an easyblock and get easyblock class name"""
     fn = Path(path).stem

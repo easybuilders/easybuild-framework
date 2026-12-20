@@ -6826,28 +6826,6 @@ class CommandLineOptionsTest(EnhancedTestCase):
             path = os.path.join(toy_installdir, path)
             self.assertNotExists(path)
 
-    def test_fake_vsc_include(self):
-        """Test whether fake 'vsc' namespace is triggered for modules included via --include-*."""
-
-        test_mns = os.path.join(self.test_prefix, 'test_mns.py')
-        test_mns_txt = '\n'.join([
-            "import vsc",
-            "from easybuild.tools.module_naming_scheme.easybuild_mns import EasyBuildMNS",
-            "class TestMNS(EasyBuildMNS):",
-            "    pass",
-        ])
-        write_file(test_mns, test_mns_txt)
-
-        args = [
-            TOY_EC,
-            '--dry-run',
-            '--include-module-naming-schemes=%s' % test_mns,
-        ]
-        with self.mocked_stdout_stderr():
-            self.assertRaisesRegex(SystemExit, '1', self.eb_main, args, do_build=True, raise_error=True, verbose=True)
-            stderr = self.get_stderr()
-        self.assertRegex(stderr, "ERROR: Detected import from 'vsc' namespace in .*/test_mns.py")
-
     def test_installdir(self):
         """Check naming scheme of installation directory."""
 
