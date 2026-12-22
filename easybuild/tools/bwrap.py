@@ -32,16 +32,16 @@ Authors:
 """
 import json
 import os
-import shutil
 import stat
 import time
 
 from easybuild.base import fancylogger
 from easybuild.framework.easyconfig.easyconfig import ActiveMNS
-from easybuild.tools.build_log import EasyBuildError, print_msg, print_warning
+from easybuild.tools.build_log import EasyBuildError, dry_run_msg, print_msg, print_warning
 from easybuild.tools.config import BWRAP_DEPLOY_METHODS, BWRAP_DEPLOY_RSYNC, BWRAP_DEPLOY_SWAP, IGNORE
 from easybuild.tools.config import build_option, install_path, ConfigurationVariables
-from easybuild.tools.filetools import adjust_permissions, copy_dir, copy_file, mkdir, remove_dir, which, write_file
+from easybuild.tools.filetools import adjust_permissions, copy_dir, copy_file, mkdir, remove_dir, remove_file
+from easybuild.tools.filetools import rename_path, symlink, which, write_file
 from easybuild.tools.module_generator import module_generator_class
 from easybuild.tools.run import run_shell_cmd
 from easybuild.tools.utilities import trace_msg
@@ -65,9 +65,8 @@ _bwrap_info = {
     'bwrap_installpath_modules': '',
     'installpath_modules': '',
     'installpath_software': '',
-    'install_subdirs': set(),
-    'module_files': set(),
-    'module_symlinks': set(),
+    # installations with their module files, in dependency order
+    'installations': [],
 }
 
 # configuration settings that are relevant for bwrap, used to check that they are the same for all easystack entries
@@ -98,12 +97,13 @@ def set_bwrap_info(key, value):
 
 def update_bwrap_info(key, value):
     """
-    Update specified info w.r.t. use of bwrap (only supports 'set' values currently)
+    Update specified info w.r.t. use of bwrap (only supports 'list' values currently):
+    only items that are not in the list yet are added (at the end, so the order is retained)
     """
     if key in _bwrap_info:
         current_value = _bwrap_info[key]
-        if isinstance(current_value, set) and isinstance(value, set):
-            current_value.update(value)
+        if isinstance(current_value, list) and isinstance(value, list):
+            current_value.extend(x for x in value if x not in current_value)
         else:
             raise EasyBuildError("Unknown type of value encountered when updating bwrap info!")
     else:
@@ -181,6 +181,33 @@ def det_module_files(specs):
     return module_files, module_symlinks
 
 
+def det_installations(specs):
+    """
+    Determine installations for easyconfigs to be installed in bwrap namespace, with their module files,
+    in the order of the specified easyconfig specs (dependencies first)
+
+    :param specs: list of easyconfig specs (dicts) to be installed, in dependency order
+    :return: list of dicts with installation subdirectory ('install_subdir', relative to the software install path),
+             module file path ('module_file') and paths of symlinks to module file ('module_symlinks'),
+             relative to the modules install path
+    """
+    # this also checks whether all easyconfigs are supported (all unsupported ones are listed in the error)
+    install_subdirs = det_install_subdirs(specs)
+
+    # skip dummy entries for dependencies without an easyconfig (like det_install_subdirs does)
+    specs = [spec for spec in specs if spec['ec'] is not None]
+
+    installations = []
+    for spec, install_subdir in zip(specs, install_subdirs):
+        module_files, module_symlinks = det_module_files([spec])
+        installations.append({
+            'install_subdir': install_subdir,
+            'module_file': module_files[0],
+            'module_symlinks': module_symlinks,
+        })
+    return installations
+
+
 def prepare_bwrap(bwrap_installpath):
     """
     Prepare for running EasyBuild with bwrap:
@@ -233,8 +260,9 @@ def prepare_bwrap(bwrap_installpath):
         mkdir(bwrap_workdir, parents=True)
         # pre-create the module directories in the upper layer, since directories that only exist
         # in the read-only lower layer are not writable in the overlay (except for the overlay root)
-        for mod_relpath in get_bwrap_info('module_files') | get_bwrap_info('module_symlinks'):
-            mkdir(os.path.dirname(os.path.join(bwrap_installpath_modules, mod_relpath)), parents=True)
+        for inst in get_bwrap_info('installations'):
+            for mod_relpath in [inst['module_file']] + inst['module_symlinks']:
+                mkdir(os.path.dirname(os.path.join(bwrap_installpath_modules, mod_relpath)), parents=True)
         bwrap_opts.add((
             '--overlay-src', installpath_modules,
             '--overlay', bwrap_installpath_modules, bwrap_workdir, installpath_modules))
@@ -245,7 +273,7 @@ def prepare_bwrap(bwrap_installpath):
         bwrap_cmd.extend(bwrap_options)
 
     # bind mount all software directories
-    for subdir in sorted(get_bwrap_info('install_subdirs')):
+    for subdir in sorted(inst['install_subdir'] for inst in get_bwrap_info('installations')):
         installdir = os.path.join(installpath_software, subdir)
         bwrap_installdir = os.path.join(bwrap_installpath_software, subdir)
         mkdir(bwrap_installdir, parents=True)
@@ -289,7 +317,7 @@ def prepare_bwrap(bwrap_installpath):
 
     # write json file with bwrap install info into bwrap installpath
     bwrap_infopath = os.path.join(bwrap_installpath, BWRAP_INFO_JSON)
-    write_file(bwrap_infopath, json.dumps(_bwrap_info, default=sorted, indent=2, sort_keys=True), backup=True)
+    write_file(bwrap_infopath, json.dumps(_bwrap_info, indent=2, sort_keys=True), backup=True)
 
     print_msg('Building/installing in bwrap namespace')
     trace_msg(f'bwrap command (to prefix eb command): {bwrap_cmd_str}')
@@ -342,38 +370,6 @@ def find_overlay_whiteouts(path):
     return whiteouts
 
 
-def rename_path(path, target_path, descr=''):
-    """
-    Rename specified path, replacing target path if it is an existing file or empty directory:
-    unlike move_file, this never falls back to copying (when target path is on another filesystem), and is atomic
-
-    :param path: path to rename
-    :param target_path: path to rename to
-    :param descr: description of what is renamed, used in log/error messages (e.g. 'old installation')
-    """
-    descr = f"{descr} " if descr else ''
-    try:
-        os.replace(path, target_path)
-    except OSError as err:
-        raise EasyBuildError(f"Failed to rename {descr}{path} to {target_path}: {err}") from err
-    _log.info(f"Renamed {descr}{path} to {target_path}")
-
-
-def remove_installdir(path):
-    """
-    Remove specified installation directory, which may be read-only (--read-only-installdir)
-
-    :param path: installation directory to remove
-    """
-    try:
-        remove_dir(path)
-    except EasyBuildError:
-        # make directories writable and retry (only if needed, since it requires walking the whole installation,
-        # and only works as owner)
-        adjust_permissions(path, stat.S_IWUSR, add=True, onlydirs=True, recursive=True, relative=True)
-        remove_dir(path)
-
-
 def det_deploy_paths(installdir):
     """
     Determine (hidden) paths next to installation directory, used while deploying a bwrap installation
@@ -406,7 +402,7 @@ def stage_installdir(bwrap_installdir, installdir):
     # a new installation directory left behind by an earlier (interrupted) deploy is a copy, so it can be removed
     if os.path.lexists(new_dir):
         _log.info(f"Removing {new_dir}, left behind by an earlier deploy")
-        remove_installdir(new_dir)
+        remove_dir(new_dir)
 
     # an old installation directory left behind by an earlier (interrupted) deploy:
     # - if the installation directory exists, the earlier deploy was interrupted after replacing it,
@@ -417,13 +413,13 @@ def stage_installdir(bwrap_installdir, installdir):
     if os.path.lexists(old_dir):
         if os.path.lexists(installdir):
             _log.info(f"Removing {old_dir}, superseded old installation left behind by an earlier deploy")
-            remove_installdir(old_dir)
+            remove_dir(old_dir)
         else:
             _log.info(f"Keeping {old_dir}, previous installation left behind by an earlier deploy, "
                       "until the new installation is in place")
             remove_old_dir_after = True
 
-    mkdir(os.path.dirname(installdir), parents=True)
+    # parent directories are created when copying
     copy_dir(bwrap_installdir, new_dir, symlinks=True)
 
     # an installation directory that was removed and recreated in an overlay is marked as opaque
@@ -459,7 +455,7 @@ def replace_installdir(installdir, method=BWRAP_DEPLOY_SWAP, remove_old_dir_afte
         _log.info(f"Removing {old_dir}, superseded by new installation in {installdir}")
         # failing to remove the old installation is not fatal (e.g. files on NFS that are still in use)
         try:
-            remove_installdir(old_dir)
+            remove_dir(old_dir)
         except EasyBuildError as err:
             print_warning(f"Failed to remove old installation {old_dir}: {err}")
 
@@ -490,7 +486,7 @@ def swap_installdir(new_dir, installdir, old_dir):
 
         # failing to remove the old installation is not fatal (e.g. files on NFS that are still in use)
         try:
-            remove_installdir(old_dir)
+            remove_dir(old_dir)
         except EasyBuildError as err:
             print_warning(f"Failed to remove old installation {old_dir}: {err}")
     else:
@@ -514,7 +510,10 @@ def rsync_installdir(new_dir, installdir):
     # rsync can not write in a read-only installation directory (--read-only-installdir);
     # permissions are set to those of the new installation directory by rsync
     if os.path.isdir(installdir) and not os.access(installdir, os.W_OK):
-        adjust_permissions(installdir, stat.S_IWUSR, add=True, onlydirs=True, recursive=True, relative=True)
+        if build_option('extended_dry_run'):
+            dry_run_msg(f"made directories in {installdir} writable")
+        else:
+            adjust_permissions(installdir, stat.S_IWUSR, add=True, onlydirs=True, recursive=True, relative=True)
 
     cmd = ['rsync', '--archive', '--delete-after', f'--link-dest={new_dir}/', f'{new_dir}/', f'{installdir}/']
     res = run_shell_cmd(cmd, fail_on_error=False, with_hooks=False, use_bash=False)
@@ -541,20 +540,22 @@ def deploy_module_file(bwrap_mod_path, mod_path):
     mod_dir, name = os.path.split(mod_path)
     # hidden, so it is never picked up as a module file
     new_path = os.path.join(mod_dir, f'.{name}{BWRAP_DEPLOY_NEW_SUFFIX}')
-    mkdir(mod_dir, parents=True)
-    try:
-        if os.path.lexists(new_path):
-            os.remove(new_path)
-            _log.info(f"Removed leftover {new_path}")
-        if os.path.islink(bwrap_mod_path):
-            target = os.readlink(bwrap_mod_path)
-            os.symlink(target, new_path)
-            _log.info(f"Created symlink {new_path} to {target}")
+    if os.path.lexists(new_path):
+        _log.info(f"Removing {new_path}, left behind by an earlier deploy")
+        remove_file(new_path)
+
+    if os.path.islink(bwrap_mod_path):
+        # copy_file only copies broken symlinks as symlinks
+        target = os.readlink(bwrap_mod_path)
+        if build_option('extended_dry_run'):
+            dry_run_msg(f"created symlink {new_path} to {target}")
         else:
-            shutil.copy2(bwrap_mod_path, new_path)
-            _log.info(f"Copied {bwrap_mod_path} to {new_path}")
-    except OSError as err:
-        raise EasyBuildError(f"Failed to deploy {bwrap_mod_path} to {mod_path}: {err}") from err
+            mkdir(mod_dir, parents=True)
+            symlink(target, new_path, use_abspath_source=False)
+    else:
+        # parent directories are created when copying
+        copy_file(bwrap_mod_path, new_path)
+
     rename_path(new_path, mod_path, descr='new module file')
 
 
@@ -574,9 +575,15 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
     installpath_modules = bwrap_info['installpath_modules']
     bwrap_installpath_software = bwrap_info['bwrap_installpath_software']
     bwrap_installpath_modules = bwrap_info['bwrap_installpath_modules']
-    install_subdirs = sorted(bwrap_info.get('install_subdirs', []))
-    module_files = sorted(bwrap_info.get('module_files', []))
-    module_symlinks = sorted(bwrap_info.get('module_symlinks', []))
+    installations = bwrap_info.get('installations')
+    if installations is None:
+        raise EasyBuildError(f"No installations found in {bwrap_infopath} (created by an older EasyBuild version?), "
+                             "run EasyBuild with --bwrap again before deploying")
+
+    # installations are in dependency order, with their module files
+    install_subdirs = [x['install_subdir'] for x in installations]
+    mod_relpaths = {x['install_subdir']: [x['module_file']] + x['module_symlinks'] for x in installations}
+    all_mod_relpaths = [relpath for subdir in install_subdirs for relpath in mod_relpaths[subdir]]
 
     # check everything before deploying anything:
     # EasyBuild only copies the log files to the installation directory at the end of a successful installation
@@ -594,7 +601,7 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
             if whiteouts:
                 problems.append(f"* {subdir}: deleting files is not supported (overlay whiteouts found: "
                                 f"{', '.join(whiteouts)})")
-    for relpath in module_files + module_symlinks:
+    for relpath in all_mod_relpaths:
         if not os.path.lexists(os.path.join(bwrap_installpath_modules, relpath)):
             problems.append(f"* {relpath}: module file not found in {bwrap_installpath_modules}")
     if problems:
@@ -617,18 +624,19 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
             trace_msg(f"installation {subdir} copied next to {installdirs[subdir]}")
         staging_done = True
 
-        # then replace the old installations, and the module files (software first, so modules never point to
-        # software that is not there yet), which is fast
+        # then replace the old installations one by one, which is fast: each installation together with its
+        # module files (software first, so modules never point to software that is not there yet),
+        # in dependency order (so modules never load modules of dependencies that are not there yet)
         for subdir in install_subdirs:
             replace_installdir(installdirs[subdir], method=method, remove_old_dir_after=staged_subdirs[subdir])
             deployed_subdirs.append(subdir)
             trace_msg(f"installation {subdir} deployed to {installdirs[subdir]}")
 
-        for relpath in module_files + module_symlinks:
-            mod_path = os.path.join(installpath_modules, relpath)
-            deploy_module_file(os.path.join(bwrap_installpath_modules, relpath), mod_path)
-            deployed_mods.append(relpath)
-            trace_msg(f"module file {relpath} deployed to {mod_path}")
+            for relpath in mod_relpaths[subdir]:
+                mod_path = os.path.join(installpath_modules, relpath)
+                deploy_module_file(os.path.join(bwrap_installpath_modules, relpath), mod_path)
+                deployed_mods.append(relpath)
+                trace_msg(f"module file {relpath} deployed to {mod_path}")
 
     except EasyBuildError as err:
         # if copying failed, nothing was changed yet, so remove the copies made so far
@@ -638,7 +646,7 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
                 new_dir = det_deploy_paths(installdirs[subdir])[0]
                 try:
                     _log.info(f"Removing {new_dir}, since deploying failed before replacing any installation")
-                    remove_installdir(new_dir)
+                    remove_dir(new_dir)
                 except EasyBuildError as err2:
                     _log.warning(f"Failed to remove {new_dir}: {err2}")
 
@@ -648,7 +656,7 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
             return ', '.join(items) or '(none)'
 
         not_deployed_subdirs = [x for x in install_subdirs if x not in deployed_subdirs]
-        not_deployed_mods = [x for x in module_files + module_symlinks if x not in deployed_mods]
+        not_deployed_mods = [x for x in all_mod_relpaths if x not in deployed_mods]
         raise EasyBuildError(f"{err.msg}\n"
                              f"Deploying installations from {bwrap_installpath} was not completed:\n"
                              f"* installations deployed: {list_txt(deployed_subdirs)}\n"
@@ -661,7 +669,12 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
     deployed_infopath = bwrap_infopath + '.deployed'
     rename_path(bwrap_infopath, deployed_infopath)
 
-    print_msg(f"deployed {len(install_subdirs)} installation(s) and {len(module_files)} module file(s)", log=_log)
+    if build_option('extended_dry_run'):
+        print_msg(f"dry run, so {len(install_subdirs)} installation(s) with their module files were not deployed",
+                  log=_log)
+        return
+
+    print_msg(f"deployed {len(install_subdirs)} installation(s) with their module files", log=_log)
 
     if logfile:
         # failing to copy the log file is not fatal, since the installations are already deployed
