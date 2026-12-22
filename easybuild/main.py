@@ -65,8 +65,8 @@ from easybuild.framework.easyconfig.tools import categorize_files_by_type, dep_g
 from easybuild.framework.easyconfig.tools import det_easyconfig_paths, dump_env_script, get_paths_for
 from easybuild.framework.easyconfig.tools import parse_easyconfigs, review_pr, run_contrib_checks, skip_available
 from easybuild.framework.easyconfig.tweak import obtain_ec_for, tweak
-from easybuild.tools.bwrap import check_bwrap_config, det_install_subdirs, det_module_files, get_bwrap_info
-from easybuild.tools.bwrap import prepare_bwrap, update_bwrap_info
+from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_install_subdirs, det_module_files
+from easybuild.tools.bwrap import get_bwrap_info, prepare_bwrap, update_bwrap_info
 from easybuild.tools.config import build_option, find_last_log, get_repository, get_repositorypath
 from easybuild.tools.containers.common import containerize
 from easybuild.tools.docs import list_software
@@ -764,6 +764,16 @@ def main(args=None, logfile=None, do_build=None, testing=False, modtool=None, pr
                                   terse=options.terse):
             silent_exit_code = EasyBuildExit.MISSING_EASYCONFIG
 
+    elif options.bwrap_deploy:
+        # require that 'experimental' configuration setting is enabled
+        _log.experimental("support for deploying installations done in bwrap namespace (--bwrap-deploy)")
+        if options.bwrap:
+            raise EasyBuildError("--bwrap and --bwrap-deploy can not be used together")
+        # in the bwrap namespace, the final installation directories are the bind mounts of the bwrap ones
+        if os.getenv('EB_BWRAP_CMD'):
+            raise EasyBuildError("--bwrap-deploy can not be used in a bwrap namespace ($EB_BWRAP_CMD is set)")
+        deploy_bwrap(options.bwrap_installpath, logfile=logfile, method=options.bwrap_deploy_method)
+
     elif options.create_index:
         print_msg("Creating index for %s..." % options.create_index, prefix=False)
         index_fp = dump_index(options.create_index, max_age_sec=options.index_max_age)
@@ -773,6 +783,7 @@ def main(args=None, logfile=None, do_build=None, testing=False, modtool=None, pr
     # non-verbose cleanup after handling GitHub integration stuff or printing terse info
     early_stop_options = [
         options.add_pr_labels,
+        options.bwrap_deploy,
         options.check_eb_deps,
         options.check_github,
         options.create_index,

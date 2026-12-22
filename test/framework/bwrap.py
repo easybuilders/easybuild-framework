@@ -27,6 +27,8 @@ Unit tests for functionality in easybuild.tools.bwrap
 
 @author: Samuel Moors (Vrije Universiteit Brussel)
 """
+import errno
+import glob
 import json
 import os
 import stat
@@ -38,9 +40,9 @@ from unittest import TextTestRunner
 from easybuild.framework.easyconfig.tools import parse_easyconfigs
 from easybuild.tools.build_log import EasyBuildError
 import easybuild.tools.bwrap as bwrap
-from easybuild.tools.bwrap import check_bwrap_config, det_install_subdirs, det_module_files, get_bwrap_info
-from easybuild.tools.bwrap import prepare_bwrap, set_bwrap_info
-from easybuild.tools.filetools import mkdir, read_file, write_file
+from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_install_subdirs, det_module_files
+from easybuild.tools.bwrap import get_bwrap_info, prepare_bwrap, set_bwrap_info
+from easybuild.tools.filetools import mkdir, read_file, symlink, write_file
 from easybuild.tools.modules import Lmod
 from easybuild.tools.robot import resolve_dependencies
 
@@ -190,6 +192,248 @@ class BwrapTest(EnhancedTestCase):
         for subdir in [('all', 'foo'), ('all', 'baz'), ('tools', 'baz')]:
             self.assertTrue(os.path.isdir(os.path.join(bwrap_modules, *subdir)))
         self.assertFalse(os.path.exists(os.path.join(bwrap_modules, 'all', 'foo', '0.9.lua')))
+
+    def test_deploy_bwrap(self):
+        """Test deploy_bwrap function."""
+        installpath = os.path.join(self.test_prefix, 'install')
+        software = os.path.join(installpath, 'software')
+        modules = os.path.join(installpath, 'modules')
+        bwrap_installpath = os.path.join(self.test_prefix, 'bwrap')
+        bwrap_software = os.path.join(bwrap_installpath, 'software')
+        bwrap_modules = os.path.join(bwrap_installpath, 'modules')
+        bwrap_infopath = os.path.join(bwrap_installpath, 'bwrap_info.json')
+        foo_installdir = os.path.join(software, 'foo', '1.0')
+        foo_module = os.path.join(modules, 'all', 'foo', '1.0.lua')
+        foo_symlink = os.path.join(modules, 'tools', 'foo', '1.0.lua')
+
+        def setup():
+            """Set up (read-only) old installation of foo, and bwrap installations of foo and bar"""
+            if os.path.exists(foo_installdir):
+                os.chmod(foo_installdir, stat.S_IRWXU)
+            for path in [installpath, bwrap_installpath]:
+                if os.path.exists(path):
+                    self.assertTrue(path.startswith(self.test_prefix))
+                    bwrap.remove_dir(path)
+            write_file(os.path.join(foo_installdir, 'old.txt'), 'old')
+            # empty installation directory, as created by --bwrap as mount target for a new installation
+            mkdir(os.path.join(software, 'bar', '2.0'), parents=True)
+            write_file(foo_module, 'old foo module')
+            os.chmod(foo_installdir, stat.S_IRUSR | stat.S_IXUSR)
+            for subdir in ['foo/1.0', 'bar/2.0']:
+                write_file(os.path.join(bwrap_software, subdir, 'easybuild', 'easybuild.log'), 'log')
+                write_file(os.path.join(bwrap_modules, 'all', subdir + '.lua'), f'new {subdir} module')
+            write_file(os.path.join(bwrap_software, 'foo', '1.0', 'new.txt'), 'new')
+            # symlinks to module files point to the final location
+            mkdir(os.path.join(bwrap_modules, 'tools', 'foo'), parents=True)
+            symlink(foo_module, os.path.join(bwrap_modules, 'tools', 'foo', '1.0.lua'))
+            # existing module that was copied to the bwrap install path, must not be deployed
+            write_file(os.path.join(bwrap_modules, 'all', 'baz', '1.0.lua'), 'other baz module')
+            bwrap_info = {
+                'bwrap_cmd': ['bwrap'],
+                'installpath_software': software,
+                'installpath_modules': modules,
+                'bwrap_installpath_software': bwrap_software,
+                'bwrap_installpath_modules': bwrap_modules,
+                'install_subdirs': ['foo/1.0', 'bar/2.0'],
+                'module_files': ['all/foo/1.0.lua', 'all/bar/2.0.lua'],
+                'module_symlinks': ['tools/foo/1.0.lua'],
+            }
+            write_file(bwrap_infopath, json.dumps(bwrap_info))
+
+        def check_deployed():
+            """Check that bwrap installations have been deployed"""
+            self.assertEqual(sorted(os.listdir(foo_installdir)), ['easybuild', 'new.txt'])
+            self.assertEqual(sorted(os.listdir(os.path.join(software, 'foo'))), ['1.0'])
+            self.assertEqual(sorted(os.listdir(os.path.join(software, 'bar'))), ['2.0'])
+            self.assertEqual(read_file(foo_module), 'new foo/1.0 module')
+            self.assertEqual(read_file(os.path.join(modules, 'all', 'bar', '2.0.lua')), 'new bar/2.0 module')
+            self.assertEqual(sorted(os.listdir(os.path.join(modules, 'all', 'foo'))), ['1.0.lua'])
+            self.assertEqual(os.readlink(foo_symlink), foo_module)
+            self.assertFalse(os.path.exists(os.path.join(modules, 'all', 'baz')))
+            self.assertFalse(os.path.exists(bwrap_infopath))
+            self.assertTrue(os.path.exists(bwrap_infopath + '.deployed'))
+
+        # nothing is deployed if any installation was not completed successfully
+        setup()
+        bwrap.remove_dir(os.path.join(bwrap_software, 'bar', '2.0', 'easybuild'))
+        os.remove(os.path.join(bwrap_modules, 'tools', 'foo', '1.0.lua'))
+        error_pattern = (r"Not deploying installations from .*\n"
+                         r"\* bar/2.0: installation not completed successfully \(no 'easybuild' subdirectory .*\n"
+                         r"\* tools/foo/1.0.lua: module file not found in")
+        self.assertRaisesRegex(EasyBuildError, error_pattern, deploy_bwrap, bwrap_installpath)
+        self.assertEqual(os.listdir(foo_installdir), ['old.txt'])
+        self.assertEqual(read_file(foo_module), 'old foo module')
+        self.assertEqual(os.listdir(os.path.join(software, 'bar', '2.0')), [])
+
+        # installations are copied, so bwrap installation directories are kept
+        setup()
+        with self.mocked_stdout_stderr():
+            deploy_bwrap(bwrap_installpath)
+        check_deployed()
+        self.assertTrue(os.path.exists(os.path.join(bwrap_software, 'foo', '1.0', 'new.txt')))
+
+        # same installations can not be deployed twice
+        self.assertRaisesRegex(EasyBuildError, "No bwrap_info.json found", deploy_bwrap, bwrap_installpath)
+
+        # rsync method: files are replaced one by one, installation directory is not renamed
+        setup()
+        foo_inode = os.stat(foo_installdir).st_ino
+        with self.mocked_stdout_stderr():
+            deploy_bwrap(bwrap_installpath, method='rsync')
+        check_deployed()
+        self.assertEqual(os.stat(foo_installdir).st_ino, foo_inode)
+
+        # rsync must be available
+        setup()
+        orig_path = os.environ['PATH']
+        os.environ['PATH'] = ''
+        try:
+            with self.mocked_stdout_stderr():
+                self.assertRaisesRegex(EasyBuildError, "Command 'rsync' not found", deploy_bwrap, bwrap_installpath,
+                                       method='rsync')
+        finally:
+            os.environ['PATH'] = orig_path
+
+        # failing swap: old installation is put back, or error mentions where both installations are
+        orig_replace = os.replace
+
+        def fake_replace_swap(src, dst):
+            """Fake failure of renaming new installation (and of putting back the old one)"""
+            if src.endswith('foo/.1.0.eb-bwrap-new') or (fail_restore and src.endswith('foo/.1.0.eb-bwrap-old')):
+                raise OSError(errno.EACCES, os.strerror(errno.EACCES))
+            orig_replace(src, dst)
+
+        for fail_restore in (False, True):
+            setup()
+            os.replace = fake_replace_swap
+            try:
+                with self.mocked_stdout_stderr():
+                    if fail_restore:
+                        error_pattern = (r"; Failed to rename old installation .*/foo/.1.0.eb-bwrap-old to .*; "
+                                         r"new installation is in .*/foo/.1.0.eb-bwrap-new")
+                    else:
+                        error_pattern = r"Failed to rename .*/foo/.1.0.eb-bwrap-new .*\(old installation was put back\)"
+                    self.assertRaisesRegex(EasyBuildError, error_pattern, deploy_bwrap, bwrap_installpath)
+            finally:
+                os.replace = orig_replace
+            if not fail_restore:
+                self.assertEqual(os.listdir(foo_installdir), ['old.txt'])
+
+        # error reports what was already deployed (bar/2.0 is deployed before foo/1.0),
+        # and deploying again completes it (also after failing to put the old installation back)
+        error_pattern = (r"was not completed:\n"
+                         r"\* installations deployed: bar/2.0\n"
+                         r"\* installations not \(completely\) deployed: foo/1.0\n"
+                         r"\* module files deployed: \(none\)\n"
+                         r"\* module files not deployed: all/bar/2.0.lua, all/foo/1.0.lua, tools/foo/1.0.lua\n"
+                         r"Run EasyBuild with --bwrap-deploy again to complete it")
+        for fail_restore in (False, True):
+            setup()
+            os.replace = fake_replace_swap
+            try:
+                with self.mocked_stdout_stderr():
+                    self.assertRaisesRegex(EasyBuildError, error_pattern, deploy_bwrap, bwrap_installpath)
+            finally:
+                os.replace = orig_replace
+            with self.mocked_stdout_stderr():
+                deploy_bwrap(bwrap_installpath)
+            check_deployed()
+
+        # if copying fails, nothing is changed, and copies made so far are removed
+        setup()
+        orig_copy_dir = bwrap.copy_dir
+
+        def fake_copy_dir(path, target_path, **kwargs):
+            """Fake failure of copying foo/1.0 (which is copied after bar/2.0)"""
+            if target_path.endswith('foo/.1.0.eb-bwrap-new'):
+                raise EasyBuildError("No space left on device")
+            orig_copy_dir(path, target_path, **kwargs)
+
+        bwrap.copy_dir = fake_copy_dir
+        try:
+            with self.mocked_stdout_stderr():
+                error_pattern = r"No space left on device\n.*\n\* installations deployed: \(none\)\n"
+                self.assertRaisesRegex(EasyBuildError, error_pattern, deploy_bwrap, bwrap_installpath)
+        finally:
+            bwrap.copy_dir = orig_copy_dir
+        self.assertEqual(os.listdir(foo_installdir), ['old.txt'])
+        self.assertEqual(read_file(foo_module), 'old foo module')
+        self.assertEqual(os.listdir(os.path.join(software, 'bar')), ['2.0'])
+        self.assertEqual(os.listdir(os.path.join(software, 'bar', '2.0')), [])
+        with self.mocked_stdout_stderr():
+            deploy_bwrap(bwrap_installpath)
+        check_deployed()
+
+        # whiteouts are only searched for if overlays were used
+        setup()
+        found_whiteouts = []
+
+        def fake_find_overlay_whiteouts(path):
+            """Fake finding whiteouts"""
+            found_whiteouts.append(path)
+            return [os.path.join(path, 'removed.txt')]
+
+        orig_find_overlay_whiteouts = bwrap.find_overlay_whiteouts
+        bwrap.find_overlay_whiteouts = fake_find_overlay_whiteouts
+        try:
+            bwrap_info = json.loads(read_file(bwrap_infopath))
+            bwrap_info['bwrap_cmd'].append('--overlay')
+            write_file(bwrap_infopath, json.dumps(bwrap_info))
+            error_pattern = r"\* bar/2.0: deleting files is not supported \(overlay whiteouts found: .*/removed.txt\)"
+            self.assertRaisesRegex(EasyBuildError, error_pattern, deploy_bwrap, bwrap_installpath)
+            self.assertEqual(len(found_whiteouts), 2)
+
+            setup()
+            found_whiteouts.clear()
+            with self.mocked_stdout_stderr():
+                deploy_bwrap(bwrap_installpath)
+            self.assertEqual(found_whiteouts, [])
+        finally:
+            bwrap.find_overlay_whiteouts = orig_find_overlay_whiteouts
+
+        # leftover new installation directory of an earlier deploy is removed (also if it is read-only),
+        # leftover old installation directory must be removed first
+        setup()
+        leftover = os.path.join(software, 'foo', '.1.0.eb-bwrap-new')
+        write_file(os.path.join(leftover, 'leftover.txt'), 'leftover')
+        os.chmod(leftover, stat.S_IRUSR | stat.S_IXUSR)
+        with self.mocked_stdout_stderr():
+            deploy_bwrap(bwrap_installpath)
+        check_deployed()
+
+        # leftover old installation directory of an earlier deploy is removed:
+        # before deploying if installation directory exists (interrupted after replacing it),
+        # after deploying if not (interrupted while replacing it)
+        for installdir_exists in (True, False):
+            setup()
+            leftover = os.path.join(software, 'foo', '.1.0.eb-bwrap-old')
+            if installdir_exists:
+                write_file(os.path.join(leftover, 'leftover.txt'), 'leftover')
+            else:
+                os.rename(foo_installdir, leftover)
+            with self.mocked_stdout_stderr():
+                deploy_bwrap(bwrap_installpath)
+            check_deployed()
+
+        # --bwrap-deploy option
+        setup()
+        args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={bwrap_installpath}']
+        error_pattern = "--bwrap and --bwrap-deploy can not be used together"
+        self.assertRaisesRegex(EasyBuildError, error_pattern, self.eb_main, args + ['--bwrap'], raise_error=True)
+        os.environ['EB_BWRAP_CMD'] = 'bwrap'
+        error_pattern = r"--bwrap-deploy can not be used in a bwrap namespace"
+        self.assertRaisesRegex(EasyBuildError, error_pattern, self.eb_main, args, raise_error=True)
+        del os.environ['EB_BWRAP_CMD']
+        with self.mocked_stdout_stderr():
+            self.eb_main(args, raise_error=True)
+            stdout = self.get_stdout()
+        check_deployed()
+
+        # log file is copied to bwrap install path
+        log_files = glob.glob(os.path.join(bwrap_installpath, 'easybuild-deploy-*.log'))
+        self.assertEqual(len(log_files), 1)
+        self.assertIn("deployed 2 installation(s) and 2 module file(s)", read_file(log_files[0]))
+        self.assertIn(f"== log file: {log_files[0]}", stdout)
 
 
 def suite(loader=None):

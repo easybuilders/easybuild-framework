@@ -78,6 +78,11 @@ SOFTWARE = 'software'
 PKG_TOOL_FPM = 'fpm'
 PKG_TYPE_RPM = 'rpm'
 
+# methods to deploy installation directories with --bwrap-deploy
+BWRAP_DEPLOY_SWAP = 'swap'
+BWRAP_DEPLOY_RSYNC = 'rsync'
+BWRAP_DEPLOY_METHODS = [BWRAP_DEPLOY_SWAP, BWRAP_DEPLOY_RSYNC]
+
 CONT_IMAGE_FORMAT_EXT3 = 'ext3'
 CONT_IMAGE_FORMAT_SANDBOX = 'sandbox'
 CONT_IMAGE_FORMAT_SIF = 'sif'
