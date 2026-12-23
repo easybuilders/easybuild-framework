@@ -1381,16 +1381,16 @@ class ToolchainTest(EnhancedTestCase):
             tc.prepare()
 
         archflags = tc.COMPILER_OPTIMAL_ARCHITECTURE_OPTION[(tc.arch, tc.cpu_family)]
-        optflags = "-O2 -ftree-vectorize -fopenmp %s -fno-math-errno" % archflags
+        optflags = "-O2,-ftree-vectorize,-fopenmp,%s,-fno-math-errno" % archflags.replace(' ', ',')
         nvcc_flags = r' '.join([
-            r'-Xcompiler="%s"' % optflags,
+            r'-Xcompiler=%s' % optflags,
             # the use of -lcudart in -Xlinker is a bit silly but hard to avoid
-            r'-Xlinker=".* -lm -lrt -lcudart -lpthread"',
+            r'-Xlinker=(\S+,)?-lm,-lrt,-lcudart,-lpthread',
             r' '.join(["-gencode %s" % x for x in opts['cuda_gencode']]),
         ])
 
-        self.assertEqual(tc.get_variable('CUDA_CC'), 'nvcc -ccbin="g++"')
-        self.assertEqual(tc.get_variable('CUDA_CXX'), 'nvcc -ccbin="g++"')
+        self.assertEqual(tc.get_variable('CUDA_CC'), 'nvcc -ccbin=g++')
+        self.assertEqual(tc.get_variable('CUDA_CXX'), 'nvcc -ccbin=g++')
         # -L/path flags will not be there if the software installations are not available
         val = tc.get_variable('CUDA_CFLAGS')
         self.assertRegex(val, f'^{nvcc_flags}$')
