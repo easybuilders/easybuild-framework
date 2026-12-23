@@ -1381,16 +1381,16 @@ class ToolchainTest(EnhancedTestCase):
             tc.prepare()
 
         archflags = tc.COMPILER_OPTIMAL_ARCHITECTURE_OPTION[(tc.arch, tc.cpu_family)]
-        optflags = "-O2 -ftree-vectorize -fopenmp %s -fno-math-errno" % archflags
+        optflags = "-O2,-ftree-vectorize,-fopenmp,%s,-fno-math-errno" % archflags.replace(' ', ',')
         nvcc_flags = r' '.join([
-            r'-Xcompiler="%s"' % optflags,
+            r'-Xcompiler=%s' % optflags,
             # the use of -lcudart in -Xlinker is a bit silly but hard to avoid
-            r'-Xlinker=".* -lm -lrt -lcudart -lpthread"',
+            r'-Xlinker=(\S+,)?-lm,-lrt,-lcudart,-lpthread',
             r' '.join(["-gencode %s" % x for x in opts['cuda_gencode']]),
         ])
 
-        self.assertEqual(tc.get_variable('CUDA_CC'), 'nvcc -ccbin="g++"')
-        self.assertEqual(tc.get_variable('CUDA_CXX'), 'nvcc -ccbin="g++"')
+        self.assertEqual(tc.get_variable('CUDA_CC'), 'nvcc -ccbin=g++')
+        self.assertEqual(tc.get_variable('CUDA_CXX'), 'nvcc -ccbin=g++')
         # -L/path flags will not be there if the software installations are not available
         val = tc.get_variable('CUDA_CFLAGS')
         self.assertRegex(val, f'^{nvcc_flags}$')
@@ -1402,6 +1402,78 @@ class ToolchainTest(EnhancedTestCase):
 
         # check CUDA runtime lib
         self.assertIn("-lrt -lcudart", tc.get_variable('LIBS'))
+
+    def test_fosscuda_cuda_compute_capabilities(self):
+        """Test whether -gencode options are derived from --cuda-compute-capabilities if cuda_gencode is not set."""
+        init_config(build_options={'cuda_compute_capabilities': ['3.5', '1.0'], 'silent': True})
+
+        tc = self.get_toolchain("fosscuda", version="2018a")
+        tc.set_options({'openmp': True})
+        with self.mocked_stdout_stderr():
+            tc.prepare()
+
+        archflags = tc.COMPILER_OPTIMAL_ARCHITECTURE_OPTION[(tc.arch, tc.cpu_family)].replace(' ', ',')
+        nvcc_flags = r' '.join([
+            rf'-Xcompiler=-O2,-ftree-vectorize,-fopenmp,{archflags},-fno-math-errno',
+            # the use of -lcudart in -Xlinker is a bit silly but hard to avoid
+            r'-Xlinker=(\S+,)?-lm,-lrt,-lcudart,-lpthread',
+            r'-gencode arch=compute_35,code=sm_35 -gencode arch=compute_10,code=sm_10',
+        ])
+
+        # -L/path flags will not be there if the software installations are not available
+        val = tc.get_variable('CUDA_CFLAGS')
+        self.assertRegex(val, f'^{nvcc_flags}$')
+        val = tc.get_variable('CUDA_CXXFLAGS')
+        self.assertRegex(val, f'^{nvcc_flags}$')
+
+    def test_nvidia_compilers_cuda_root(self):
+        """Test whether $CUDA_ROOT is used for nvidia-compilers with bundled CUDA."""
+        fake_cuda_root = os.path.join(self.test_prefix, 'fake_cuda_root')
+        mkdir(os.path.join(fake_cuda_root, 'lib64'), parents=True)
+        os.environ['CUDA_ROOT'] = fake_cuda_root
+
+        tc = self.get_toolchain("nvidia-compilers", version="25.9")
+        tc.set_options({})
+        with self.mocked_stdout_stderr():
+            tc.prepare()
+
+        self.assertIn(os.path.join(fake_cuda_root, 'lib64'), tc.get_variable('LDFLAGS'))
+
+        # CUDA runtime libs should not be added for all software using this toolchain
+        self.assertNotIn('cudart', tc.get_variable('LIBS'))
+        self.assertNotIn('cudart', tc.get_variable('CUDA_CXXFLAGS'))
+
+    def test_nvidia_compilers_cuda_compute_capabilities(self):
+        """Test order of preference for CUDA compute capabilities with nvidia-compilers."""
+
+        def check_gencode(expected, tc_opts=None, ec_cuda_cc=None):
+            """Helper function: prepare toolchain & check -gencode options"""
+            # Create new toolchain object each time to start from clean state
+            tc = self.get_toolchain("nvidia-compilers", version="25.9")
+            tc.set_options(tc_opts or {})
+            with self.mocked_stdout_stderr():
+                tc.prepare(cuda_compute_capabilities=ec_cuda_cc)
+            for var in ['CUDA_CFLAGS', 'CUDA_CXXFLAGS']:
+                self.assertEqual(re.findall(r'-gencode (\S+)', tc.get_variable(var)), expected)
+
+        # no -gencode options if CUDA compute capabilities are not specified
+        check_gencode([])
+
+        # default value set by nvidia-compilers module
+        os.environ['EBNVHPCCUDACC'] = '7.0,7.5'
+        check_gencode(['arch=compute_70,code=sm_70', 'arch=compute_75,code=sm_75'])
+
+        # value specified in easyconfig is preferred over default value
+        ec_cuda_cc = ['8.0', '9.0']
+        check_gencode(['arch=compute_80,code=sm_80', 'arch=compute_90,code=sm_90'], ec_cuda_cc=ec_cuda_cc)
+
+        # --cuda-compute-capabilities is preferred over value specified in easyconfig
+        init_config(build_options={'cuda_compute_capabilities': ['10.0'], 'silent': True})
+        check_gencode(['arch=compute_100,code=sm_100'], ec_cuda_cc=ec_cuda_cc)
+
+        # cuda_gencode toolchain option is preferred over everything else
+        tc_opts = {'cuda_gencode': ['arch=compute_80,code=compute_80']}
+        check_gencode(['arch=compute_80,code=compute_80'], tc_opts=tc_opts, ec_cuda_cc=ec_cuda_cc)
 
     def test_nvidia_compilers(self):
         """Test whether nvidia-compilers is handled properly."""
