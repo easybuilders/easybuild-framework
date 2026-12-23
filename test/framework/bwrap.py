@@ -206,7 +206,8 @@ class BwrapTest(EnhancedTestCase):
 
         :param read_only: make installation directories of foo/1.0 read-only (--read-only-installdir)
         """
-        self.installpath = os.path.join(self.test_prefix, 'install')
+        # install path EasyBuild is configured with (installations are deployed to those)
+        self.installpath = os.path.realpath(self.test_installpath)
         self.software = os.path.join(self.installpath, 'software')
         self.modules = os.path.join(self.installpath, 'modules')
         self.bwrap_installpath = os.path.join(self.test_prefix, 'bwrap')
@@ -283,6 +284,23 @@ class BwrapTest(EnhancedTestCase):
 
         error_pattern = "Unknown deploy method 'foo', should be one of: swap, rsync"
         self.assert_deploy_fails(error_pattern, method='foo')
+
+        # installations must have been built for the install paths EasyBuild is configured with
+        init_config(args=[f"--installpath-modules={os.path.join(self.test_prefix, 'other')}"])
+        error_pattern = (r"were built for other install paths than EasyBuild is configured with:\n"
+                         r"\* modules install path: .*/modules \(built for\) vs .*/other \(configured\)$")
+        self.assert_deploy_fails(error_pattern)
+        init_config()
+
+        # paths of installations and module files must stay within the install paths
+        bwrap_info = json.loads(read_file(self.bwrap_infopath))
+        orig_bwrap_info = json.dumps(bwrap_info)
+        bwrap_info['installations'][0]['install_subdir'] = '../foo/1.0'
+        bwrap_info['installations'][1]['module_symlinks'] = ['/tmp/bar/2.0.lua']
+        write_file(self.bwrap_infopath, json.dumps(bwrap_info))
+        error_pattern = r"Invalid paths in .* \(must be relative, without '..'\): \.\./foo/1.0, /tmp/bar/2.0.lua$"
+        self.assert_deploy_fails(error_pattern)
+        write_file(self.bwrap_infopath, orig_bwrap_info)
 
         # all problems are listed, nothing is deployed
         remove_dir(os.path.join(self.bwrap_software, 'bar', '2.0', 'easybuild'))

@@ -319,6 +319,17 @@ def read_bwrap_info_file(bwrap_installpath):
     return bwrap_info
 
 
+def is_subpath(path):
+    """
+    Check whether specified path is a relative path below the directory it is relative to, without '..'
+
+    :param path: path to check
+    """
+    if not isinstance(path, str) or not path or os.path.isabs(path):
+        return False
+    return '..' not in path.split(os.sep) and os.path.normpath(path) != '.'
+
+
 def find_overlay_whiteouts(path):
     """
     Find whiteouts (character devices with device number 0/0) in specified directory,
@@ -553,8 +564,18 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
     bwrap_info = read_bwrap_info_file(bwrap_installpath)
     bwrap_infopath = os.path.join(bwrap_installpath, BWRAP_INFO_JSON)
 
-    installpath_software = bwrap_info['installpath_software']
-    installpath_modules = bwrap_info['installpath_modules']
+    # deploy to the install paths EasyBuild is configured with (not just those in bwrap_info.json),
+    # which must be the ones the installations were built for
+    installpath_software = os.path.realpath(install_path(typ='software'))
+    installpath_modules = os.path.realpath(install_path(typ='modules'))
+    mismatches = [f"* {descr} install path: {bwrap_info[key]} (built for) vs {path} (configured)"
+                  for descr, key, path in [('software', 'installpath_software', installpath_software),
+                                           ('modules', 'installpath_modules', installpath_modules)]
+                  if bwrap_info[key] != path]
+    if mismatches:
+        raise EasyBuildError(f"Installations in {bwrap_installpath} were built for other install paths than "
+                             "EasyBuild is configured with:\n" + '\n'.join(mismatches))
+
     bwrap_installpath_software = bwrap_info['bwrap_installpath_software']
     bwrap_installpath_modules = bwrap_info['bwrap_installpath_modules']
     installations = bwrap_info.get('installations')
@@ -566,6 +587,12 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
     install_subdirs = [x['install_subdir'] for x in installations]
     mod_relpaths = {x['install_subdir']: [x['module_file']] + x['module_symlinks'] for x in installations}
     all_mod_relpaths = [relpath for subdir in install_subdirs for relpath in mod_relpaths[subdir]]
+
+    # only deploy within the install paths
+    invalid_paths = [x for x in install_subdirs + all_mod_relpaths if not is_subpath(x)]
+    if invalid_paths:
+        raise EasyBuildError(f"Invalid paths in {bwrap_infopath} (must be relative, without '..'): "
+                             f"{', '.join(invalid_paths)}")
 
     # check everything before deploying anything:
     # EasyBuild only copies the log files to the installation directory at the end of a successful installation
