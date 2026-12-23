@@ -115,17 +115,12 @@ class BwrapTest(EnhancedTestCase):
         error_pattern = r"'data_sources' is not supported \(yet\) with --bwrap:\n\* data1.eb\n\* data2.eb$"
         self.assertRaisesRegex(EasyBuildError, error_pattern, det_installations, specs)
 
-        gcc, hwloc = expected
-
         # updating keeps the order, without duplicates (e.g. for multiple easystack entries)
-        orig_installations = get_bwrap_info('installations')
-        try:
-            set_bwrap_info('installations', [])
-            update_bwrap_info('installations', [gcc])
-            update_bwrap_info('installations', [gcc, hwloc])
-            self.assertEqual(get_bwrap_info('installations'), [gcc, hwloc])
-        finally:
-            set_bwrap_info('installations', orig_installations)
+        foo, bar = {'install_subdir': 'foo/1.0'}, {'install_subdir': 'bar/2.0'}
+        with mock.patch.dict(bwrap._bwrap_info, {'installations': []}):
+            update_bwrap_info('installations', [foo])
+            update_bwrap_info('installations', [foo, bar])
+            self.assertEqual(get_bwrap_info('installations'), [foo, bar])
 
     def test_mark_bwrap_success(self):
         """Test mark_bwrap_success function."""
@@ -152,7 +147,6 @@ class BwrapTest(EnhancedTestCase):
         bwrap_installpath = os.path.join(self.test_prefix, 'bwrap')
         bwrap_software = os.path.join(bwrap_installpath, 'software')
         bwrap_modules = os.path.join(bwrap_installpath, 'modules')
-        bwrap_workdir = os.path.join(bwrap_installpath, 'workdir')
 
         init_config(args=['--installpath=%s' % installpath])
 
@@ -190,7 +184,7 @@ class BwrapTest(EnhancedTestCase):
         bwrap_info = json.loads(read_file(os.path.join(bwrap_installpath, 'bwrap_info.json')))
         self.assertEqual(bwrap_info['bwrap_cmd'], expected)
         self.assertEqual(bwrap_info['installations'], installations)
-        self.assertTrue(os.path.exists(os.path.join(bwrap_modules, 'all', 'foo', '0.9.lua')))
+        self.assertExists(os.path.join(bwrap_modules, 'all', 'foo', '0.9.lua'))
 
         # read-only install paths: overlays on the closest existing directory (only once per directory),
         # with parent directories mounted before their subdirectories;
@@ -225,7 +219,7 @@ class BwrapTest(EnhancedTestCase):
         self.assertEqual(get_bwrap_info('bwrap_cmd'), expected)
         for subdir in [('all', 'foo'), ('all', 'baz'), ('tools', 'baz')]:
             self.assertTrue(os.path.isdir(os.path.join(bwrap_modules, *subdir)))
-        self.assertFalse(os.path.exists(os.path.join(bwrap_modules, 'all', 'foo', '0.9.lua')))
+        self.assertNotExists(os.path.join(bwrap_modules, 'all', 'foo', '0.9.lua'))
 
     def setup_deploy(self, read_only=False):
         """
@@ -255,11 +249,10 @@ class BwrapTest(EnhancedTestCase):
         write_file(self.foo_module, 'old foo module')
         mkdir(os.path.join(self.software, 'bar', '2.0'), parents=True)
         for subdir in ['foo/1.0', 'bar/2.0']:
-            write_file(os.path.join(self.bwrap_software, subdir, 'easybuild', 'easybuild.log'), 'log')
+            write_file(os.path.join(self.bwrap_software, subdir, 'new.txt'), 'new')
             write_file(os.path.join(self.bwrap_modules, 'all', subdir + '.lua'), f'new {subdir} module')
             # marked as successful by EasyBuild in bwrap namespace
             write_file(os.path.join(self.bwrap_installpath, 'success', subdir), '')
-        write_file(os.path.join(self.bwrap_software, 'foo', '1.0', 'new.txt'), 'new')
         # symlinks to module files point to the final location
         mkdir(os.path.join(self.bwrap_modules, 'tools', 'foo'), parents=True)
         symlink(self.foo_module, os.path.join(self.bwrap_modules, 'tools', 'foo', '1.0.lua'))
@@ -297,16 +290,16 @@ class BwrapTest(EnhancedTestCase):
 
     def check_deployed(self):
         """Check that bwrap installations have been deployed (without leftovers)"""
-        self.assertEqual(sorted(os.listdir(self.foo_installdir)), ['easybuild', 'new.txt'])
+        self.assertEqual(os.listdir(self.foo_installdir), ['new.txt'])
         self.assertEqual(os.listdir(os.path.join(self.software, 'foo')), ['1.0'])
         self.assertEqual(os.listdir(os.path.join(self.software, 'bar')), ['2.0'])
         self.assertEqual(read_file(self.foo_module), 'new foo/1.0 module')
         self.assertEqual(os.listdir(os.path.join(self.modules, 'all', 'foo')), ['1.0.lua'])
         self.assertEqual(read_file(os.path.join(self.modules, 'all', 'bar', '2.0.lua')), 'new bar/2.0 module')
         self.assertEqual(os.readlink(os.path.join(self.modules, 'tools', 'foo', '1.0.lua')), self.foo_module)
-        self.assertFalse(os.path.exists(os.path.join(self.modules, 'all', 'baz')))
-        self.assertFalse(os.path.exists(self.bwrap_infopath))
-        self.assertTrue(os.path.exists(self.bwrap_infopath + '.deployed'))
+        self.assertNotExists(os.path.join(self.modules, 'all', 'baz'))
+        self.assertNotExists(self.bwrap_infopath)
+        self.assertExists(self.bwrap_infopath + '.deployed')
 
     def test_deploy_bwrap_checks(self):
         """Test checks done by deploy_bwrap before deploying anything."""
@@ -324,15 +317,14 @@ class BwrapTest(EnhancedTestCase):
 
         # paths of installations and module files must stay within the install paths
         bwrap_info = json.loads(read_file(self.bwrap_infopath))
-        orig_bwrap_info = json.dumps(bwrap_info)
         bwrap_info['installations'][0]['install_subdir'] = '../foo/1.0'
         bwrap_info['installations'][1]['module_symlinks'] = ['/tmp/bar/2.0.lua']
         write_file(self.bwrap_infopath, json.dumps(bwrap_info))
         error_pattern = r"Invalid paths in .* \(must be relative, without '..'\): \.\./foo/1.0, /tmp/bar/2.0.lua$"
         self.assert_deploy_fails(error_pattern)
-        write_file(self.bwrap_infopath, orig_bwrap_info)
 
         # all problems are listed, nothing is deployed
+        self.setup_deploy()
         os.remove(os.path.join(self.bwrap_installpath, 'success', 'bar', '2.0'))
         os.remove(os.path.join(self.bwrap_modules, 'tools', 'foo', '1.0.lua'))
         error_pattern = (r"Not deploying installations from .*\n"
@@ -466,7 +458,7 @@ class BwrapTest(EnhancedTestCase):
             self.assert_deploy_fails(r"No space left on device\n.*" + overview_foo)
         self.assertEqual(os.listdir(os.path.join(self.software, 'bar')), ['2.0'])
         self.assertEqual(os.listdir(os.path.join(self.software, 'bar', '2.0')), [])
-        self.assertFalse(os.path.exists(os.path.join(self.modules, 'all', 'bar')))
+        self.assertNotExists(os.path.join(self.modules, 'all', 'bar'))
         self.deploy()
         self.check_deployed()
 
