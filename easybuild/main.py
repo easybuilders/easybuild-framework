@@ -592,6 +592,9 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
     elif options.bwrap:
         # require that 'experimental' configuration setting is enabled
         _log.experimental("support for building in bwrap namespace (--bwrap)")
+        # jobs would be submitted per easystack entry, while the bwrap namespace must be prepared once for all jobs
+        if options.job and options.easystack:
+            raise EasyBuildError("--job is not supported (yet) with --bwrap when using an easystack file")
         check_bwrap_config(options.bwrap_installpath)
         # updating installations because process_eb_args may run multiple times:
         # once for each easyconfig in the easystack
@@ -619,6 +622,9 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
 
     # submit build as job(s), clean up and exit
     if options.job:
+        # jobs are run in bwrap namespace, which must be prepared before submitting them (once for all jobs)
+        if options.bwrap and get_bwrap_info('installations'):
+            prepare_bwrap(get_bwrap_info('bwrap_installpath'))
         submit_jobs(ordered_ecs, eb_go.generate_cmd_line(), testing=testing, tweak_map=tweak_map)
         if not testing:
             print_msg("Submitted parallel build jobs, exiting now")
@@ -886,10 +892,11 @@ def main_with_hooks(args=None):
 
     try:
         exit_code: EasyBuildExit = main(args=args, prepared_cfg_data=(init_session_state, eb_go, cfg_settings))
-        if int(exit_code) == 0 and build_option('bwrap') and get_bwrap_info('installations'):
+        # with --job, bwrap namespace is prepared before submitting jobs (see process_eb_args)
+        rerun_bwrap = build_option('bwrap') and get_bwrap_info('installations') and not eb_go.options.job
+        if int(exit_code) == 0 and rerun_bwrap:
             prepare_bwrap(get_bwrap_info('bwrap_installpath'))
-            if not eb_go.options.job:
-                rerun_with_bwrap()
+            rerun_with_bwrap()
         sys.exit(int(exit_code))
     except EasyBuildError as err:
         run_hook(FAIL, hooks, args=[err])

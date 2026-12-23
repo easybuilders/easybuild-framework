@@ -34,7 +34,9 @@ import sys
 from test.framework import TEST_DIR, TOY_EC, TOY_EC_TXT, TEST_ECS_DIR, REPO_ROOT
 from test.framework.utilities import EnhancedTestCase, TestLoaderFiltered, init_config
 from unittest import TextTestRunner
+from unittest.mock import patch
 
+import easybuild.tools.bwrap as bwrap
 from easybuild.framework.easyconfig.tools import process_easyconfig
 from easybuild.tools import config
 from easybuild.tools.build_log import EasyBuildError
@@ -316,6 +318,14 @@ class ParallelBuildTest(EnhancedTestCase):
         update_build_option('job_eb_cmd', "/just/testing/bin/eb --debug")
         cmd = submit_jobs(process_easyconfig(TOY_EC), eb_go.generate_cmd_line(), testing=True)
         self.assertIn(" && /just/testing/bin/eb --debug %(spec)s ", cmd)
+
+        # with --bwrap, jobs are run in bwrap namespace, with $EB_BWRAP_CMD set
+        bwrap_info = {'bwrap_cmd': ['bwrap', '--bind', '/tmp/100%', '/x'], 'bwrap_eb_options': ['--disable-bwrap']}
+        with patch.dict(bwrap._bwrap_info, bwrap_info):
+            cmd = submit_jobs(process_easyconfig(TOY_EC), eb_go.generate_cmd_line(), testing=True)
+        regex = (r" && export EB_BWRAP_CMD='bwrap --bind /tmp/100%% /x' && "
+                 r"bwrap --bind /tmp/100%% /x /just/testing/bin/eb --debug %\(spec\)s .* --disable-bwrap ")
+        self.assertRegex(cmd, regex)
 
     def test_build_easyconfigs_in_parallel_slurm(self):
         """Test build_easyconfigs_in_parallel(), using (mocked) Slurm as backend for --job."""
