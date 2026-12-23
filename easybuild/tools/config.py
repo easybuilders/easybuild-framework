@@ -237,6 +237,7 @@ BUILD_OPTIONS_CMDLINE = {
         'amdgcn_capabilities',
         'backup_modules',
         'banned_linked_shared_libs',
+        'bwrap_installpath',
         'bwrap_options',
         'checksum_priority',
         'container_config',

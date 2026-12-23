@@ -49,6 +49,9 @@ from easybuild.tools.utilities import trace_msg
 
 BWRAP_INFO_JSON = 'bwrap_info.json'
 
+# subdirectory of bwrap install path with markers for successful installations (one file per installation subdir)
+BWRAP_SUCCESS_DIR = 'success'
+
 # suffixes for (hidden) paths next to the final location, used while deploying bwrap installations
 BWRAP_DEPLOY_NEW_SUFFIX = '.eb-bwrap-new'
 BWRAP_DEPLOY_OLD_SUFFIX = '.eb-bwrap-old'
@@ -120,6 +123,12 @@ def check_bwrap_config(bwrap_installpath):
 
     :param bwrap_installpath: bwrap install path
     """
+    # with --module-only, the installation directory is not (re)installed, so it would be deployed (nearly) empty
+    # when overlays are used; module files can be regenerated in a separate modules install path instead
+    if build_option('module_only'):
+        raise EasyBuildError("--module-only is not supported with --bwrap, "
+                             "use a separate modules install path (--installpath-modules) instead")
+
     config = {
         'bwrap-installpath': bwrap_installpath,
         'bwrap-options': build_option('bwrap_options'),
@@ -173,6 +182,31 @@ def det_installations(specs):
                              '\n'.join('* ' + ec for ec in data_ecs))
 
     return installations
+
+
+def det_success_marker(bwrap_installpath, install_subdir):
+    """
+    Determine path to marker for successful installation in bwrap namespace
+
+    :param bwrap_installpath: bwrap install path
+    :param install_subdir: installation subdirectory, relative to the software install path
+    """
+    return os.path.join(bwrap_installpath, BWRAP_SUCCESS_DIR, install_subdir)
+
+
+def mark_bwrap_success(ec):
+    """
+    Mark installation for specified easyconfig as successful, if it was done in a bwrap namespace
+    (so it can be deployed with --bwrap-deploy)
+
+    :param ec: easyconfig spec (dict) that was installed successfully
+    """
+    # only in bwrap namespace ($EB_BWRAP_CMD is set when EasyBuild is rerun with bwrap)
+    if not os.getenv('EB_BWRAP_CMD'):
+        return
+    marker = det_success_marker(build_option('bwrap_installpath'), ActiveMNS().det_install_subdir(ec['ec']))
+    write_file(marker, '')
+    _log.info(f"Installation marked as successful in bwrap namespace: {marker}")
 
 
 def prepare_bwrap(bwrap_installpath):
@@ -238,6 +272,12 @@ def prepare_bwrap(bwrap_installpath):
     bwrap_options = build_option('bwrap_options')
     if bwrap_options:
         bwrap_cmd.extend(bwrap_options)
+
+    # installations are only marked as successful again once they are (re)installed successfully
+    for inst in get_bwrap_info('installations'):
+        marker = det_success_marker(bwrap_installpath, inst['install_subdir'])
+        if os.path.exists(marker):
+            remove_file(marker)
 
     # bind mount all software directories
     for subdir in sorted(inst['install_subdir'] for inst in get_bwrap_info('installations')):
@@ -588,18 +628,17 @@ def check_bwrap_deploy(bwrap_installpath, method):
         raise EasyBuildError(f"Invalid paths in {bwrap_infopath} (must be relative, without '..'): "
                              f"{', '.join(invalid_paths)}")
 
-    # EasyBuild only copies the log files to the installation directory at the end of a successful installation
     bwrap_installpath_software = bwrap_info['bwrap_installpath_software']
     bwrap_installpath_modules = bwrap_info['bwrap_installpath_modules']
-    log_subdir = ConfigurationVariables()['logfile_format'][0]
     # whiteouts can only be there if overlays were used (checking requires walking the whole installation)
     used_overlay = '--overlay' in bwrap_info['bwrap_cmd']
     problems = []
     for subdir in install_subdirs:
         bwrap_installdir = os.path.join(bwrap_installpath_software, subdir)
-        if not os.path.isdir(os.path.join(bwrap_installdir, log_subdir)):
+        # installations are marked as successful by EasyBuild in the bwrap namespace (see mark_bwrap_success)
+        if not os.path.exists(det_success_marker(bwrap_installpath, subdir)):
             problems.append(f"* {subdir}: installation not completed successfully "
-                            f"(no '{log_subdir}' subdirectory in {bwrap_installdir})")
+                            f"(not marked as successful in {os.path.join(bwrap_installpath, BWRAP_SUCCESS_DIR)})")
         elif used_overlay:
             whiteouts = find_overlay_whiteouts(bwrap_installdir)
             if whiteouts:

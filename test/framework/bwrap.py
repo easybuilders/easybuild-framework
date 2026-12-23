@@ -41,7 +41,7 @@ from easybuild.framework.easyconfig.tools import parse_easyconfigs
 from easybuild.tools.build_log import EasyBuildError
 import easybuild.tools.bwrap as bwrap
 from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_installations, get_bwrap_info
-from easybuild.tools.bwrap import prepare_bwrap, set_bwrap_info, update_bwrap_info
+from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, set_bwrap_info, update_bwrap_info
 from easybuild.tools.filetools import adjust_permissions, mkdir, read_file, remove_dir, symlink, write_file
 from easybuild.tools.modules import Lmod
 from easybuild.tools.robot import resolve_dependencies
@@ -66,6 +66,12 @@ class BwrapTest(EnhancedTestCase):
                          r"\* installpath-software: .* vs .*$")
         self.assertRaisesRegex(EasyBuildError, error_pattern, check_bwrap_config, '/tmp/other')
         bwrap._bwrap_config.clear()
+
+        # --module-only is not supported
+        init_config(build_options={'module_only': True})
+        error_pattern = r"--module-only is not supported with --bwrap, use .* \(--installpath-modules\) instead"
+        self.assertRaisesRegex(EasyBuildError, error_pattern, check_bwrap_config, '/tmp/bwrap')
+        self.assertEqual(bwrap._bwrap_config, {})
 
     def test_det_installations(self):
         """Test det_installations function."""
@@ -121,6 +127,23 @@ class BwrapTest(EnhancedTestCase):
         finally:
             set_bwrap_info('installations', orig_installations)
 
+    def test_mark_bwrap_success(self):
+        """Test mark_bwrap_success function."""
+        bwrap_installpath = os.path.join(self.test_prefix, 'bwrap')
+        init_config(build_options={'bwrap_installpath': bwrap_installpath})
+        ecs, _ = parse_easyconfigs([(os.path.join(TEST_ECS_DIR, 'g', 'gzip', 'gzip-1.4.eb'), False)])
+        marker = os.path.join(bwrap_installpath, 'success', 'gzip', '1.4')
+
+        # only marked in bwrap namespace
+        with mock.patch.dict(os.environ):
+            os.environ.pop('EB_BWRAP_CMD', None)
+            mark_bwrap_success(ecs[0])
+        self.assertNotExists(marker)
+
+        with mock.patch.dict(os.environ, {'EB_BWRAP_CMD': 'bwrap'}):
+            mark_bwrap_success(ecs[0])
+        self.assertExists(marker)
+
     def test_prepare_bwrap(self):
         """Test prepare_bwrap function."""
         installpath = os.path.realpath(os.path.join(self.test_prefix, 'install'))
@@ -149,8 +172,13 @@ class BwrapTest(EnhancedTestCase):
             {'install_subdir': 'bar/2.0', 'module_file': 'all/bar/2.0.lua', 'module_symlinks': []},
         ]
         set_bwrap_info('installations', installations)
+        # success markers of installations to (re)install are removed, others are kept
+        for subdir in ['foo/1.0', 'baz/1.0']:
+            write_file(os.path.join(bwrap_installpath, 'success', subdir), '')
         with self.mocked_stdout_stderr():
             prepare_bwrap(bwrap_installpath)
+        self.assertNotExists(os.path.join(bwrap_installpath, 'success', 'foo', '1.0'))
+        self.assertExists(os.path.join(bwrap_installpath, 'success', 'baz', '1.0'))
         expected = [
             'bwrap', '--dev-bind', '/', '/',
             '--bind', bwrap_modules, modules,
@@ -229,6 +257,8 @@ class BwrapTest(EnhancedTestCase):
         for subdir in ['foo/1.0', 'bar/2.0']:
             write_file(os.path.join(self.bwrap_software, subdir, 'easybuild', 'easybuild.log'), 'log')
             write_file(os.path.join(self.bwrap_modules, 'all', subdir + '.lua'), f'new {subdir} module')
+            # marked as successful by EasyBuild in bwrap namespace
+            write_file(os.path.join(self.bwrap_installpath, 'success', subdir), '')
         write_file(os.path.join(self.bwrap_software, 'foo', '1.0', 'new.txt'), 'new')
         # symlinks to module files point to the final location
         mkdir(os.path.join(self.bwrap_modules, 'tools', 'foo'), parents=True)
@@ -303,10 +333,11 @@ class BwrapTest(EnhancedTestCase):
         write_file(self.bwrap_infopath, orig_bwrap_info)
 
         # all problems are listed, nothing is deployed
-        remove_dir(os.path.join(self.bwrap_software, 'bar', '2.0', 'easybuild'))
+        os.remove(os.path.join(self.bwrap_installpath, 'success', 'bar', '2.0'))
         os.remove(os.path.join(self.bwrap_modules, 'tools', 'foo', '1.0.lua'))
         error_pattern = (r"Not deploying installations from .*\n"
-                         r"\* bar/2.0: installation not completed successfully \(no 'easybuild' subdirectory .*\n"
+                         r"\* bar/2.0: installation not completed successfully \(not marked as successful in "
+                         r".*/bwrap/success\)\n"
                          r"\* tools/foo/1.0.lua: module file not found in")
         self.assert_deploy_fails(error_pattern)
         self.assertEqual(os.listdir(self.foo_installdir), ['old.txt'])

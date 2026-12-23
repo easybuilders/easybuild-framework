@@ -66,7 +66,7 @@ from easybuild.framework.easyconfig.tools import det_easyconfig_paths, dump_env_
 from easybuild.framework.easyconfig.tools import parse_easyconfigs, review_pr, run_contrib_checks, skip_available
 from easybuild.framework.easyconfig.tweak import obtain_ec_for, tweak
 from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_installations, get_bwrap_info
-from easybuild.tools.bwrap import prepare_bwrap, update_bwrap_info
+from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, update_bwrap_info
 from easybuild.tools.config import build_option, find_last_log, get_repository, get_repositorypath
 from easybuild.tools.containers.common import containerize
 from easybuild.tools.docs import list_software
@@ -196,6 +196,7 @@ def build_and_install_software(ecs, init_session_state, exit_on_failure=True, te
 
         if ec_res['success']:
             ec_results.append(ec['full_mod_name'] + ' (' + colorize('OK', COLOR_GREEN) + ')')
+            mark_bwrap_success(ec)
         else:
             ec_results.append(ec['full_mod_name'] + ' (' + colorize('FAILED', COLOR_RED) + ')')
             failed_cnt += 1
