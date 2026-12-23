@@ -30,6 +30,7 @@ Authors:
 * Kenneth Hoste (Ghent University)
 """
 
+from easybuild.tools.config import build_option
 from easybuild.tools.toolchain.compiler import Compiler
 
 
@@ -77,9 +78,17 @@ class Cuda(Compiler):
     def _set_compiler_vars(self):
         """Set the compiler variables"""
         # append lib dir paths to LDFLAGS (only if the paths are actually there)
-        root = self.get_software_root('CUDA')[0]
-        self.variables.append_subdirs("LDFLAGS", root, subdirs=["lib64", "lib"])
+        cuda_root = self.get_software_root('CUDA')[0]
+        if cuda_root:
+            self.variables.append_subdirs("LDFLAGS", cuda_root, subdirs=["lib64", "lib"])
         super()._set_compiler_vars()
+
+    def _get_cuda_compute_capabilities(self):
+        """
+        Get list of CUDA compute capabilities to use;
+        --cuda-compute-capabilities configuration option is preferred over easyconfig parameter
+        """
+        return build_option('cuda_compute_capabilities') or self.cuda_compute_capabilities
 
     def _set_compiler_flags(self):
         """Collect flags to set, and add them as variables."""
@@ -92,13 +101,21 @@ class Cuda(Compiler):
         # use comma-separated lists rather than quotes, since quotes are not handled by (Autotools) configure scripts
         cuda_flags = [
             '-Xcompiler=' + ','.join(str(self.variables['CXXFLAGS']).split()),
-            '-Xlinker=' + ','.join(f"{self.variables['LDFLAGS']} {self.variables['LIBS']}".split()),
+            # LDFLAGS and LIBS may not be set (e.g. for nvidia-compilers)
+            '-Xlinker=' + ','.join(f"{self.variables.get('LDFLAGS', '')} {self.variables.get('LIBS', '')}".split()),
         ]
         self.variables.nextend('CUDA_CFLAGS', cuda_flags)
         self.variables.nextend('CUDA_CXXFLAGS', cuda_flags)
 
-        # add gencode compiler flags to list of flags for compiler variables
-        for gencode_val in self.options.get('cuda_gencode', []):
+        # add gencode compiler flags to list of flags for compiler variables;
+        # if not set, derive from CUDA compute capabilities
+        gencode_vals = self.options.get('cuda_gencode', [])
+        if not gencode_vals:
+            gencode_vals = [
+                f"arch=compute_{cc.replace('.', '')},code=sm_{cc.replace('.', '')}"
+                for cc in self._get_cuda_compute_capabilities()
+            ]
+        for gencode_val in gencode_vals:
             gencode_option = '-gencode %s' % gencode_val
             self.variables.nappend('CUDA_CFLAGS', gencode_option)
             self.variables.nappend('CUDA_CXXFLAGS', gencode_option)

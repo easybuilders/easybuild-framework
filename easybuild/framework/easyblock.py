@@ -2240,7 +2240,8 @@ class EasyBlock:
                                        silent=True, loadmod=False,
                                        rpath_filter_dirs=self.rpath_filter_dirs,
                                        rpath_include_dirs=self.rpath_include_dirs,
-                                       rpath_wrappers_dir=self.rpath_wrappers_dir)
+                                       rpath_wrappers_dir=self.rpath_wrappers_dir,
+                                       cuda_compute_capabilities=self.cfg['cuda_compute_capabilities'])
 
                 # copy Toolchain instance into Extension instances,
                 # to ensure they get the correct values for variables, etc.
@@ -2284,7 +2285,8 @@ class EasyBlock:
                                        silent=True, loadmod=False,
                                        rpath_filter_dirs=self.rpath_filter_dirs,
                                        rpath_include_dirs=self.rpath_include_dirs,
-                                       rpath_wrappers_dir=self.rpath_wrappers_dir)
+                                       rpath_wrappers_dir=self.rpath_wrappers_dir,
+                                       cuda_compute_capabilities=self.cfg['cuda_compute_capabilities'])
 
                 # copy Toolchain instance into Extension instances,
                 # to ensure they get the correct values for variables, etc.
@@ -3285,7 +3287,8 @@ class EasyBlock:
                                silent=self.silent, loadmod=load_tc_deps_modules,
                                rpath_filter_dirs=self.rpath_filter_dirs,
                                rpath_include_dirs=self.rpath_include_dirs,
-                               rpath_wrappers_dir=self.rpath_wrappers_dir)
+                               rpath_wrappers_dir=self.rpath_wrappers_dir,
+                               cuda_compute_capabilities=self.cfg['cuda_compute_capabilities'])
 
         # keep track of environment variables that were tweaked and need to be restored after environment got reset
         # $TMPDIR may be tweaked for OpenMPI 2.x, which doesn't like long $TMPDIR paths...

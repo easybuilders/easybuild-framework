@@ -34,12 +34,15 @@ Authors:
 * Andreas Herten (Forschungszentrum Juelich)
 """
 
+import os
+
+from easybuild.toolchains.compiler.cuda import Cuda
 from easybuild.toolchains.compiler.nvidia_compilers import NvidiaCompilers
 from easybuild.toolchains.gcccore import GCCcore
 from easybuild.tools.toolchain.toolchain import SYSTEM_TOOLCHAIN_NAME
 
 
-class NvidiaCompilersToolchain(NvidiaCompilers):
+class NvidiaCompilersToolchain(NvidiaCompilers, Cuda):
     """Simple toolchain with just the NVIDIA HPC SDK compilers."""
     NAME = 'nvidia-compilers'
     # use GCCcore as subtoolchain rather than GCC, since two 'real' compiler-only toolchains don't mix well,
@@ -48,3 +51,30 @@ class NvidiaCompilersToolchain(NvidiaCompilers):
     # nvidia-compilers is only an optional subtoolchain because of legacy reasons;
     # recent NVHPC toolchains (versions >= 25.0) always have nvidia-compilers are subtoolchain
     OPTIONAL = True
+    # don't add CUDA runtime libraries to $LIBS
+    LIB_CUDA_RUNTIME = None
+
+    def _get_software_root(self, name, required=True):
+        """Get install prefix for specified software name; special treatment for CUDA bundled with nvidia-compilers."""
+        if name == self.COMPILER_CUDA_MODULE_NAME[0]:
+            # $CUDA_ROOT is set by nvidia-compilers module when bundled CUDA is used
+            return super()._get_software_root(name, required=False) or os.getenv('CUDA_ROOT')
+        else:
+            return super()._get_software_root(name, required=required)
+
+    def _get_cuda_compute_capabilities(self):
+        """Get list of CUDA compute capabilities to use, with default set by nvidia-compilers module as fallback."""
+        cuda_cc = super()._get_cuda_compute_capabilities()
+        if not cuda_cc and os.getenv('EBNVHPCCUDACC'):
+            # only copied to easyconfig parameter after toolchain is prepared, see prepare_step in EasyBlock
+            cuda_cc = os.getenv('EBNVHPCCUDACC').split(',')
+        return cuda_cc
+
+    def is_required(self, name):
+        """
+        Easyconfig nvidia-compilers with bundled CUDA does not need to load the CUDA module.
+        """
+        if name == self.COMPILER_CUDA_MODULE_NAME[0]:
+            return False
+        else:
+            return super().is_required(name)

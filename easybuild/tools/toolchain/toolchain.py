@@ -228,6 +228,9 @@ class Toolchain:
 
         self.use_rpath = False
 
+        # CUDA compute capabilities specified in easyconfig
+        self.cuda_compute_capabilities = []
+
         self.search_path = {
             "cpp_headers": DEFAULT_SEARCH_PATH_CPP_HEADERS,
             "linker": DEFAULT_SEARCH_PATH_LINKER,
@@ -881,7 +884,8 @@ class Toolchain:
         self.variables_init()
 
     def prepare(self, onlymod=None, deps=None, silent=False, loadmod=True,
-                rpath_filter_dirs=None, rpath_include_dirs=None, rpath_wrappers_dir=None):
+                rpath_filter_dirs=None, rpath_include_dirs=None, rpath_wrappers_dir=None,
+                cuda_compute_capabilities=None):
         """
         Prepare a set of environment parameters based on name/version of toolchain
         - load modules for toolchain and dependencies
@@ -896,7 +900,9 @@ class Toolchain:
         :param rpath_filter_dirs: extra directories to include in RPATH filter (e.g. build dir, tmpdir, ...)
         :param rpath_include_dirs: extra directories to include in RPATH
         :param rpath_wrappers_dir: directory in which to create RPATH wrappers
+        :param cuda_compute_capabilities: list of CUDA compute capabilities specified in easyconfig
         """
+        self.cuda_compute_capabilities = cuda_compute_capabilities or []
 
         # take into account --sysroot configuration setting
         self.handle_sysroot()
