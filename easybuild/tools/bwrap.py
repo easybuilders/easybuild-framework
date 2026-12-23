@@ -53,6 +53,9 @@ BWRAP_INFO_JSON = 'bwrap_info.json'
 BWRAP_DEPLOY_NEW_SUFFIX = '.eb-bwrap-new'
 BWRAP_DEPLOY_OLD_SUFFIX = '.eb-bwrap-old'
 
+# number of lines of rsync output included in error message
+RSYNC_ERROR_OUTPUT_LINES = 10
+
 # extended attributes that mark a directory as opaque in the upper layer of an overlay
 OVERLAY_OPAQUE_XATTRS = ['user.overlay.opaque', 'trusted.overlay.opaque']
 
@@ -135,14 +138,19 @@ def check_bwrap_config(bwrap_installpath):
         set_bwrap_info('bwrap_installpath', bwrap_installpath)
 
 
-def det_install_subdirs(specs):
+def det_installations(specs):
     """
-    Determine software installation subdirectories for easyconfigs to be installed in bwrap namespace
+    Determine installations for easyconfigs to be installed in bwrap namespace, with their module files,
+    in the order of the specified easyconfig specs (dependencies first)
 
-    :param specs: list of easyconfig specs (dicts) to be installed
-    :return: list of installation subdirectories, relative to the software install path
+    :param specs: list of easyconfig specs (dicts) to be installed, in dependency order
+    :return: list of dicts with installation subdirectory ('install_subdir', relative to the software install path),
+             module file path ('module_file') and paths of symlinks to module file ('module_symlinks', e.g. in
+             moduleclass subdirectory), relative to the modules install path
     """
-    install_subdirs = []
+    mns = ActiveMNS()
+    mod_gen_class = module_generator_class()
+    installations = []
     data_ecs = []
     for spec in specs:
         # skip dummy entries for dependencies without an easyconfig
@@ -151,60 +159,19 @@ def det_install_subdirs(specs):
         # data is installed in a separate install path (or a custom one with Dataset's 'data_install_path')
         if spec['ec']['data_sources']:
             data_ecs.append(spec['spec'])
-        else:
-            install_subdirs.append(ActiveMNS().det_install_subdir(spec['ec']))
+            continue
+        installations.append({
+            'install_subdir': mns.det_install_subdir(spec['ec']),
+            'module_file': mod_gen_class.get_module_relpath(spec['full_mod_name']),
+            'module_symlinks': [mod_gen_class.get_module_relpath(spec['full_mod_name'], mod_path_suffix=subdir)
+                                for subdir in mns.det_module_symlink_paths(spec['ec'])],
+        })
 
+    # all unsupported easyconfigs are listed in the error
     if data_ecs:
         raise EasyBuildError("Installing easyconfigs with 'data_sources' is not supported (yet) with --bwrap:\n%s",
                              '\n'.join('* ' + ec for ec in data_ecs))
 
-    return install_subdirs
-
-
-def det_module_files(specs):
-    """
-    Determine paths of module files for easyconfigs to be installed in bwrap namespace
-
-    :param specs: list of easyconfig specs (dicts) to be installed
-    :return: tuple with list of module file paths and list of paths of symlinks to module files
-             (e.g. in moduleclass subdirectory), relative to the modules install path
-    """
-    mod_gen_class = module_generator_class()
-    module_files, module_symlinks = [], []
-    for spec in specs:
-        # skip dummy entries for dependencies without an easyconfig
-        if spec['ec'] is None:
-            continue
-        module_files.append(mod_gen_class.get_module_relpath(spec['full_mod_name']))
-        for subdir in ActiveMNS().det_module_symlink_paths(spec['ec']):
-            module_symlinks.append(mod_gen_class.get_module_relpath(spec['full_mod_name'], mod_path_suffix=subdir))
-    return module_files, module_symlinks
-
-
-def det_installations(specs):
-    """
-    Determine installations for easyconfigs to be installed in bwrap namespace, with their module files,
-    in the order of the specified easyconfig specs (dependencies first)
-
-    :param specs: list of easyconfig specs (dicts) to be installed, in dependency order
-    :return: list of dicts with installation subdirectory ('install_subdir', relative to the software install path),
-             module file path ('module_file') and paths of symlinks to module file ('module_symlinks'),
-             relative to the modules install path
-    """
-    # this also checks whether all easyconfigs are supported (all unsupported ones are listed in the error)
-    install_subdirs = det_install_subdirs(specs)
-
-    # skip dummy entries for dependencies without an easyconfig (like det_install_subdirs does)
-    specs = [spec for spec in specs if spec['ec'] is not None]
-
-    installations = []
-    for spec, install_subdir in zip(specs, install_subdirs):
-        module_files, module_symlinks = det_module_files([spec])
-        installations.append({
-            'install_subdir': install_subdir,
-            'module_file': module_files[0],
-            'module_symlinks': module_symlinks,
-        })
     return installations
 
 
@@ -471,7 +438,7 @@ def remove_superseded(paths):
         try:
             remove_dir(path)
         except EasyBuildError as err:
-            print_warning(f"Failed to remove {path}: {err}")
+            print_warning(f"Failed to remove {path}: {err}", log=_log)
 
 
 def swap_installdir(new_dir, installdir, old_dir):
@@ -530,8 +497,10 @@ def rsync_installdir(new_dir, installdir):
     cmd = ['rsync', '--archive', '--delete-after', f'--link-dest={new_dir}/', f'{new_dir}/', f'{installdir}/']
     res = run_shell_cmd(cmd, fail_on_error=False, with_hooks=False, use_bash=False)
     if res.exit_code:
+        # only last lines of output in error message (full output is in the log, see run_shell_cmd)
+        output_tail = '\n'.join(res.output.strip().splitlines()[-RSYNC_ERROR_OUTPUT_LINES:])
         raise EasyBuildError(f"Failed to update {installdir} with rsync (old and new files may be mixed, "
-                             f"new installation directory {new_dir} is kept): {res.output}")
+                             f"new installation directory {new_dir} is kept), last lines of output:\n{output_tail}")
     _log.info(f"Updated {installdir} with contents of {new_dir} using rsync")
 
     return [new_dir]
@@ -691,7 +660,7 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
             try:
                 remove_dir(new_dir)
             except EasyBuildError as err2:
-                print_warning(f"Failed to remove {new_dir}: {err2}")
+                print_warning(f"Failed to remove {new_dir}: {err2}", log=_log)
 
         # remove copies of module files that were not put in place
         for new_mod_path in staged_mod_paths:
@@ -699,7 +668,7 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
             try:
                 remove_file(new_mod_path)
             except EasyBuildError as err2:
-                print_warning(f"Failed to remove {new_mod_path}: {err2}")
+                print_warning(f"Failed to remove {new_mod_path}: {err2}", log=_log)
 
         raise EasyBuildError(f"{err.msg}\n{overview}") from err
 
@@ -721,4 +690,4 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
             copy_file(logfile, deploy_logfile)
             print_msg(f"log file: {deploy_logfile}")
         except EasyBuildError as err:
-            print_warning(f"Failed to copy log file {logfile} to {deploy_logfile}: {err}")
+            print_warning(f"Failed to copy log file {logfile} to {deploy_logfile}: {err}", log=_log)
