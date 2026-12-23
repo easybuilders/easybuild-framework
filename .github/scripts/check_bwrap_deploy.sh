@@ -38,7 +38,8 @@ main() {
     check "deployed UnZip module works" \
         bash -lc "module use $modules && module load UnZip/6.0 && unzip -v" || failures=$((failures + 1))
 
-    check "no leftovers of deploy" test -z "$(find "$software" -name '.*.eb-bwrap-*')" || failures=$((failures + 1))
+    check "no leftovers of deploy" test -z "$(find "$software" "$modules" -name '.*.eb-bwrap-*')" \
+        || failures=$((failures + 1))
 
     check "bwrap_info.json renamed after deploy" \
         test -f /tmp/bwrap-installpath/bwrap_info.json.deployed || failures=$((failures + 1))

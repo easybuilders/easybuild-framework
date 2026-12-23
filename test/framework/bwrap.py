@@ -289,6 +289,10 @@ class BwrapTest(EnhancedTestCase):
             self.assertFalse(os.path.exists(bwrap_infopath))
             self.assertTrue(os.path.exists(bwrap_infopath + '.deployed'))
 
+        # unknown deploy method is reported before anything else
+        error_pattern = "Unknown deploy method 'foo', should be one of: swap, rsync"
+        self.assertRaisesRegex(EasyBuildError, error_pattern, deploy_bwrap, bwrap_installpath, method='foo')
+
         # nothing is deployed if any installation was not completed successfully
         setup()
         bwrap.remove_dir(os.path.join(bwrap_software, 'bar', '2.0', 'easybuild'))
@@ -307,6 +311,27 @@ class BwrapTest(EnhancedTestCase):
             deploy_bwrap(bwrap_installpath)
         check_deployed()
         self.assertTrue(os.path.exists(os.path.join(bwrap_software, 'foo', '1.0', 'new.txt')))
+
+        # old installation (swap) or copy (rsync) is only removed once the module files are in place
+        orig_remove_dir = bwrap.remove_dir
+        for method, superseded in [('swap', '.1.0.eb-bwrap-old'), ('rsync', '.1.0.eb-bwrap-new')]:
+            setup()
+            foo_module_when_removed = []
+
+            def fake_remove_dir(path):
+                """Record contents of module file of foo/1.0 when removing superseded directory"""
+                if path == os.path.join(software, 'foo', superseded):
+                    foo_module_when_removed.append(read_file(foo_module))
+                orig_remove_dir(path)
+
+            bwrap.remove_dir = fake_remove_dir
+            try:
+                with self.mocked_stdout_stderr():
+                    deploy_bwrap(bwrap_installpath, method=method)
+            finally:
+                bwrap.remove_dir = orig_remove_dir
+            self.assertEqual(foo_module_when_removed, ['new foo/1.0 module'])
+            check_deployed()
 
         # same installations can not be deployed twice
         self.assertRaisesRegex(EasyBuildError, "No bwrap_info.json found", deploy_bwrap, bwrap_installpath)
@@ -405,33 +430,62 @@ class BwrapTest(EnhancedTestCase):
             os.replace = orig_replace
         self.assertEqual(sorted(os.listdir(foo_installdir)), ['easybuild', 'new.txt'])
         self.assertEqual(read_file(foo_module), 'new foo/1.0 module')
-        self.assertFalse(os.path.exists(os.path.join(modules, 'all', 'bar')))
+        # copy of module file of bar/2.0 was removed again
+        self.assertEqual(os.listdir(os.path.join(modules, 'all', 'bar')), [])
         with self.mocked_stdout_stderr():
             deploy_bwrap(bwrap_installpath)
         check_deployed()
 
-        # if copying fails, nothing is changed, and copies made so far are removed
+        # when interrupted (Ctrl-C), what was deployed already is reported too, and it remains an interruption
+        def fake_replace_bar_interrupt(src, dst):
+            """Fake interruption while renaming new installation of bar/2.0"""
+            if src.endswith('bar/.2.0.eb-bwrap-new'):
+                raise KeyboardInterrupt
+            orig_replace(src, dst)
+
+        setup()
+        os.replace = fake_replace_bar_interrupt
+        try:
+            with self.mocked_stdout_stderr():
+                self.assertRaises(KeyboardInterrupt, deploy_bwrap, bwrap_installpath)
+                stderr = self.get_stderr()
+        finally:
+            os.replace = orig_replace
+        regex = (r"WARNING: Deploying installations from .* was not completed:\n"
+                 r"\* installations deployed: foo/1.0\n"
+                 r"\* installations not \(completely\) deployed: bar/2.0\n"
+                 r"\* module files deployed: all/foo/1.0.lua, tools/foo/1.0.lua\n"
+                 r"\* module files not deployed: all/bar/2.0.lua\n")
+        self.assertRegex(stderr, regex)
+        with self.mocked_stdout_stderr():
+            deploy_bwrap(bwrap_installpath)
+        check_deployed()
+
+        # installations are deployed one by one: if copying bar/2.0 fails, foo/1.0 is deployed already,
+        # and the (partial) copy of bar/2.0 is removed, while the old bar/2.0 is left untouched
         setup()
         orig_copy_dir = bwrap.copy_dir
 
         def fake_copy_dir(path, target_path, **kwargs):
-            """Fake failure of copying bar/2.0 (which is copied after foo/1.0)"""
+            """Fake failure of copying bar/2.0 (which is copied after foo/1.0 is deployed), after copying it"""
+            orig_copy_dir(path, target_path, **kwargs)
             if target_path.endswith('bar/.2.0.eb-bwrap-new'):
                 raise EasyBuildError("No space left on device")
-            orig_copy_dir(path, target_path, **kwargs)
 
         bwrap.copy_dir = fake_copy_dir
         try:
             with self.mocked_stdout_stderr():
-                error_pattern = r"No space left on device\n.*\n\* installations deployed: \(none\)\n"
+                error_pattern = (r"No space left on device\n.*\n"
+                                 r"\* installations deployed: foo/1.0\n"
+                                 r"\* installations not \(completely\) deployed: bar/2.0\n")
                 self.assertRaisesRegex(EasyBuildError, error_pattern, deploy_bwrap, bwrap_installpath)
         finally:
             bwrap.copy_dir = orig_copy_dir
-        self.assertEqual(os.listdir(foo_installdir), ['old.txt'])
-        self.assertEqual(os.listdir(os.path.join(software, 'foo')), ['1.0'])
-        self.assertEqual(read_file(foo_module), 'old foo module')
+        self.assertEqual(sorted(os.listdir(foo_installdir)), ['easybuild', 'new.txt'])
+        self.assertEqual(read_file(foo_module), 'new foo/1.0 module')
         self.assertEqual(os.listdir(os.path.join(software, 'bar')), ['2.0'])
         self.assertEqual(os.listdir(os.path.join(software, 'bar', '2.0')), [])
+        self.assertFalse(os.path.exists(os.path.join(modules, 'all', 'bar')))
         with self.mocked_stdout_stderr():
             deploy_bwrap(bwrap_installpath)
         check_deployed()
@@ -503,7 +557,7 @@ class BwrapTest(EnhancedTestCase):
             setup()
             # leftovers that would be removed (not printed in the test environment, which is silent)
             write_file(os.path.join(software, 'foo', '.1.0.eb-bwrap-new', 'leftover.txt'), 'leftover')
-            write_file(os.path.join(modules, 'all', 'foo', '.1.0.lua.eb-bwrap-new'), 'leftover')
+            write_file(os.path.join(modules, 'all', 'foo', '.1.0.lua.eb-bwrap-new~'), 'leftover')
             state = get_state()
             with self.mocked_stdout_stderr():
                 self.eb_main(args + [f'--bwrap-deploy-method={method}'], raise_error=True)
@@ -514,8 +568,8 @@ class BwrapTest(EnhancedTestCase):
             expected = [
                 f"copied directory {os.path.join(bwrap_software, 'foo', '1.0')} to {new_dir}",
                 f"copied file {os.path.join(bwrap_modules, 'all', 'foo', '1.0.lua')} to ",
-                f"created symlink {os.path.join(modules, 'tools', 'foo', '.1.0.lua.eb-bwrap-new')} to {foo_module}",
-                f"renamed new module file {os.path.join(modules, 'tools', 'foo', '.1.0.lua.eb-bwrap-new')} to ",
+                f"created symlink {os.path.join(modules, 'tools', 'foo', '.1.0.lua.eb-bwrap-new~')} to {foo_module}",
+                f"renamed new module file {os.path.join(modules, 'tools', 'foo', '.1.0.lua.eb-bwrap-new~')} to ",
                 f"renamed {bwrap_infopath} to {bwrap_infopath}.deployed",
                 "dry run, so 2 installation(s) with their module files were not deployed",
             ]
