@@ -700,8 +700,16 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
     info = check_bwrap_deploy(bwrap_installpath, method)
     install_subdirs, mod_relpaths = info['install_subdirs'], info['mod_relpaths']
 
-    dry_run_txt = ' [DRY RUN]' if build_option('extended_dry_run') else ''
+    dry_run_txt = ' [DRY RUN]' if build_option('dry_run') or build_option('extended_dry_run') else ''
     print_msg(f"deploying installations from {bwrap_installpath}{dry_run_txt}")
+
+    # with --dry-run, only list what would be deployed (cfr. listing easyconfigs to install for a build);
+    # with --extended-dry-run, every step is printed (as done for a build)
+    if build_option('dry_run'):
+        lines = [f"* {subdir} ({', '.join(mod_relpaths[subdir])})" for subdir in install_subdirs]
+        print_msg("installations that would be deployed, with their module files:\n" + '\n'.join(lines),
+                  prefix=False)
+        return
 
     installdirs = {subdir: os.path.join(info['installpath_software'], subdir) for subdir in install_subdirs}
     deployed_subdirs, deployed_mods = [], []
@@ -718,11 +726,12 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
         #   software first, so modules never point to software that is not there yet)
         # - remove what is no longer needed (old installation or copy)
         for subdir in install_subdirs:
+            print_msg(f"deploying {subdir}{dry_run_txt}", log=_log)
+            trace_msg(f"copying installation {subdir} next to {installdirs[subdir]}")
             copying_subdir = subdir
             bwrap_installdir = os.path.join(info['bwrap_installpath_software'], subdir)
             superseded = stage_installdir(bwrap_installdir, installdirs[subdir])
             copying_subdir = None
-            trace_msg(f"installation {subdir} copied next to {installdirs[subdir]}")
 
             mod_paths = {relpath: os.path.join(info['installpath_modules'], relpath)
                          for relpath in mod_relpaths[subdir]}
@@ -732,15 +741,15 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
                 new_mod_paths[relpath] = stage_module_file(bwrap_mod_path, mod_path)
                 staged_mod_paths.append(new_mod_paths[relpath])
 
+            trace_msg(f"putting installation in place: {subdir} -> {installdirs[subdir]}")
             superseded.extend(replace_installdir(installdirs[subdir], method=method))
             deployed_subdirs.append(subdir)
-            trace_msg(f"installation {subdir} deployed to {installdirs[subdir]}")
 
             for relpath, mod_path in mod_paths.items():
+                trace_msg(f"putting module file in place: {relpath} -> {mod_path}")
                 rename_path(new_mod_paths[relpath], mod_path, descr='new module file')
                 staged_mod_paths.remove(new_mod_paths[relpath])
                 deployed_mods.append(relpath)
-                trace_msg(f"module file {relpath} deployed to {mod_path}")
 
             # only clean up once installation and module files are in place (removing can take a while);
             # if deploying is interrupted before that, leftovers are cleaned up when deploying again

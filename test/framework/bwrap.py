@@ -518,7 +518,7 @@ class BwrapTest(EnhancedTestCase):
             write_file(os.path.join(self.software, 'foo', '.1.0.eb-bwrap-new', 'leftover.txt'), 'leftover')
             state = get_state()
             args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={self.bwrap_installpath}',
-                    '--extended-dry-run', f'--bwrap-deploy-method={method}']
+                    '--extended-dry-run', f'--bwrap-deploy-method={method}', '--trace']
             with self.mocked_stdout_stderr():
                 self.eb_main(args, raise_error=True)
                 stdout = self.get_stdout()
@@ -528,7 +528,15 @@ class BwrapTest(EnhancedTestCase):
             new_symlink = os.path.join(self.modules, 'tools', 'foo', '.1.0.lua.eb-bwrap-new~')
             expected = [
                 f"== deploying installations from {self.bwrap_installpath} [DRY RUN]\n",
+                # line per installation, trace messages say what is being done, followed by what would be done
+                f"== deploying foo/1.0 [DRY RUN]\n"
+                f"  >> copying installation foo/1.0 next to {self.foo_installdir}\n"
                 f"copied directory {os.path.join(self.bwrap_software, 'foo', '1.0')} to {new_dir}",
+                "== deploying bar/2.0 [DRY RUN]\n",
+                f"  >> putting installation in place: bar/2.0 -> {os.path.join(self.software, 'bar', '2.0')}\n",
+                f"  >> putting module file in place: tools/foo/1.0.lua -> "
+                f"{os.path.join(self.modules, 'tools', 'foo', '1.0.lua')}\n"
+                f"renamed new module file {new_symlink} to ",
                 f"copied file {os.path.join(self.bwrap_modules, 'all', 'foo', '1.0.lua')} to ",
                 f"created symlink {new_symlink} to {self.foo_module}",
                 f"renamed new module file {new_symlink} to ",
@@ -543,6 +551,22 @@ class BwrapTest(EnhancedTestCase):
             for line in expected:
                 self.assertIn(line, stdout)
             self.assertNotIn("log file:", stdout)
+
+        # with --dry-run (or -D), only installations and module files that would be deployed are listed
+        self.setup_deploy()
+        state = get_state()
+        for dry_run_arg in ['--dry-run', '-D']:
+            args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={self.bwrap_installpath}', dry_run_arg]
+            with self.mocked_stdout_stderr():
+                self.eb_main(args, raise_error=True)
+                stdout = self.get_stdout()
+            self.assertEqual(get_state(), state)
+            expected = (f"== deploying installations from {self.bwrap_installpath} [DRY RUN]\n"
+                        "installations that would be deployed, with their module files:\n"
+                        "* foo/1.0 (all/foo/1.0.lua, tools/foo/1.0.lua)\n"
+                        "* bar/2.0 (all/bar/2.0.lua)\n")
+            self.assertTrue(stdout.startswith(expected), stdout)
+            self.assertNotIn("copied", stdout)
 
     def test_deploy_bwrap_option(self):
         """Test --bwrap-deploy option."""
