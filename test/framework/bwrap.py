@@ -532,6 +532,8 @@ class BwrapTest(EnhancedTestCase):
                 f"== deploying foo/1.0 [DRY RUN]\n"
                 f"  >> copying installation foo/1.0 next to {self.foo_installdir}\n"
                 f"copied directory {os.path.join(self.bwrap_software, 'foo', '1.0')} to {new_dir}",
+                f"  >> copying module file all/foo/1.0.lua next to {self.foo_module}\n"
+                f"copied file {os.path.join(self.bwrap_modules, 'all', 'foo', '1.0.lua')} to ",
                 "== deploying bar/2.0 [DRY RUN]\n",
                 f"  >> putting installation in place: bar/2.0 -> {os.path.join(self.software, 'bar', '2.0')}\n",
                 f"  >> putting module file in place: tools/foo/1.0.lua -> "

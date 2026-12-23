@@ -737,6 +737,7 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
                          for relpath in mod_relpaths[subdir]}
             new_mod_paths = {}
             for relpath, mod_path in mod_paths.items():
+                trace_msg(f"copying module file {relpath} next to {mod_path}")
                 bwrap_mod_path = os.path.join(info['bwrap_installpath_modules'], relpath)
                 new_mod_paths[relpath] = stage_module_file(bwrap_mod_path, mod_path)
                 staged_mod_paths.append(new_mod_paths[relpath])
