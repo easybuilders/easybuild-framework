@@ -60,8 +60,8 @@ class Cuda(Compiler):
 
     # always C++ compiler command, even for C!
     COMPILER_CUDA_UNIQUE_OPTION_MAP = {
-        '_opt_CUDA_CC': '-ccbin="%(CXX_base)s"',
-        '_opt_CUDA_CXX': '-ccbin="%(CXX_base)s"',
+        '_opt_CUDA_CC': '-ccbin=%(CXX_base)s',
+        '_opt_CUDA_CXX': '-ccbin=%(CXX_base)s',
     }
 
     COMPILER_CUDA_CC = 'nvcc'
@@ -89,9 +89,10 @@ class Cuda(Compiler):
         # always C++ compiler flags, even for C!
         # note: using $LIBS will yield the use of -lcudart in Xlinker, which is silly, but fine
 
+        # use comma-separated lists rather than quotes, since quotes are not handled by (Autotools) configure scripts
         cuda_flags = [
-            '-Xcompiler="%s"' % str(self.variables['CXXFLAGS']),
-            '-Xlinker="%s %s"' % (str(self.variables['LDFLAGS']), str(self.variables['LIBS'])),
+            '-Xcompiler=' + ','.join(str(self.variables['CXXFLAGS']).split()),
+            '-Xlinker=' + ','.join(f"{self.variables['LDFLAGS']} {self.variables['LIBS']}".split()),
         ]
         self.variables.nextend('CUDA_CFLAGS', cuda_flags)
         self.variables.nextend('CUDA_CXXFLAGS', cuda_flags)
