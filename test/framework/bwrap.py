@@ -504,6 +504,7 @@ class BwrapTest(EnhancedTestCase):
             new_dir = os.path.join(self.software, 'foo', '.1.0.eb-bwrap-new')
             new_symlink = os.path.join(self.modules, 'tools', 'foo', '.1.0.lua.eb-bwrap-new~')
             expected = [
+                f"== deploying installations from {self.bwrap_installpath} [DRY RUN]\n",
                 f"copied directory {os.path.join(self.bwrap_software, 'foo', '1.0')} to {new_dir}",
                 f"copied file {os.path.join(self.bwrap_modules, 'all', 'foo', '1.0.lua')} to ",
                 f"created symlink {new_symlink} to {self.foo_module}",
@@ -534,6 +535,7 @@ class BwrapTest(EnhancedTestCase):
             self.eb_main(args, raise_error=True)
             stdout = self.get_stdout()
         self.check_deployed()
+        self.assertIn(f"== deploying installations from {self.bwrap_installpath}\n", stdout)
 
         # log file is copied to bwrap install path
         log_files = glob.glob(os.path.join(self.bwrap_installpath, 'easybuild-deploy-*.log'))

@@ -661,7 +661,8 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
     info = check_bwrap_deploy(bwrap_installpath, method)
     install_subdirs, mod_relpaths = info['install_subdirs'], info['mod_relpaths']
 
-    print_msg(f"deploying installations from {bwrap_installpath}")
+    dry_run_txt = ' [DRY RUN]' if build_option('extended_dry_run') else ''
+    print_msg(f"deploying installations from {bwrap_installpath}{dry_run_txt}")
 
     installdirs = {subdir: os.path.join(info['installpath_software'], subdir) for subdir in install_subdirs}
     deployed_subdirs, deployed_mods = [], []
