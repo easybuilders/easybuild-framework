@@ -320,11 +320,13 @@ class ParallelBuildTest(EnhancedTestCase):
         self.assertIn(" && /just/testing/bin/eb --debug %(spec)s ", cmd)
 
         # with --bwrap, jobs are run in bwrap namespace, with $EB_BWRAP_CMD set
+        # ('%' in bwrap command must survive filling in the job command template, see create_job)
         bwrap_info = {'bwrap_cmd': ['bwrap', '--bind', '/tmp/100%', '/x'], 'bwrap_eb_options': ['--disable-bwrap']}
         with patch.dict(bwrap._bwrap_info, bwrap_info):
             cmd = submit_jobs(process_easyconfig(TOY_EC), eb_go.generate_cmd_line(), testing=True)
-        regex = (r" && export EB_BWRAP_CMD='bwrap --bind /tmp/100%% /x' && "
-                 r"bwrap --bind /tmp/100%% /x /just/testing/bin/eb --debug %\(spec\)s .* --disable-bwrap ")
+        cmd = cmd % {'spec': 'toy.eb', 'add_opts': '', 'output_dir': '/out'}
+        regex = (r" && export EB_BWRAP_CMD='bwrap --bind /tmp/100% /x' && "
+                 r"bwrap --bind /tmp/100% /x /just/testing/bin/eb --debug toy.eb .* --disable-bwrap ")
         self.assertRegex(cmd, regex)
 
     def test_build_easyconfigs_in_parallel_slurm(self):

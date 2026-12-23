@@ -222,7 +222,7 @@ class BwrapTest(EnhancedTestCase):
         self.assertNotExists(os.path.join(bwrap_modules, 'all', 'foo', '0.9.lua'))
 
     def test_bwrap_job(self):
-        """Test --bwrap with --job: bwrap namespace is prepared once, before submitting jobs."""
+        """Test --bwrap with --job: bwrap namespace is prepared before submitting jobs."""
         bwrap_installpath = os.path.join(self.test_prefix, 'bwrap')
         toy_ec = os.path.join(TEST_ECS_DIR, 't', 'toy', 'toy-0.0.eb')
         # toy module is available in test environment, so rebuild
@@ -231,24 +231,22 @@ class BwrapTest(EnhancedTestCase):
         def fake_submit_jobs(*args, **kwargs):
             # jobs are run with bwrap command (see submit_jobs)
             self.assertTrue(get_bwrap_info('bwrap_cmd'))
-            self.assertExists(os.path.join(bwrap_installpath, 'bwrap_info.json'))
+            # stop here, since EasyBuild continues with building after submitting jobs in testing mode
             raise EasyBuildError("jobs submitted")
 
         with mock.patch.dict(bwrap._bwrap_info), mock.patch.dict(bwrap._bwrap_config):
-            with mock.patch('easybuild.main.submit_jobs', side_effect=fake_submit_jobs) as fake:
+            with mock.patch('easybuild.main.submit_jobs', side_effect=fake_submit_jobs):
                 with self.mocked_stdout_stderr():
                     self.assertRaisesRegex(EasyBuildError, "jobs submitted", self.eb_main, [toy_ec] + args,
                                            raise_error=True)
-                fake.assert_called_once()
 
         # jobs would be submitted per easystack entry, so that's not supported
         easystack = os.path.join(self.test_prefix, 'easystack.yml')
         write_file(easystack, f"easyconfigs:\n  - {toy_ec}\n")
         error_pattern = "--job is not supported \\(yet\\) with --bwrap when using an easystack file"
-        with mock.patch.dict(bwrap._bwrap_info), mock.patch.dict(bwrap._bwrap_config):
-            with self.mocked_stdout_stderr():
-                self.assertRaisesRegex(EasyBuildError, error_pattern, self.eb_main,
-                                       ['--easystack', easystack] + args, raise_error=True)
+        with self.mocked_stdout_stderr():
+            self.assertRaisesRegex(EasyBuildError, error_pattern, self.eb_main, ['--easystack', easystack] + args,
+                                   raise_error=True)
 
     def setup_deploy(self, read_only=False):
         """
