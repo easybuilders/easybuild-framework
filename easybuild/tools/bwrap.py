@@ -43,7 +43,7 @@ from easybuild.tools.config import build_option, install_path, ConfigurationVari
 from easybuild.tools.filetools import adjust_permissions, copy_dir, copy_file, mkdir, remove_dir, remove_file
 from easybuild.tools.filetools import rename_path, symlink, which, write_file
 from easybuild.tools.module_generator import module_generator_class
-from easybuild.tools.run import run_shell_cmd
+from easybuild.tools.run import RunShellCmdError, run_shell_cmd
 from easybuild.tools.utilities import trace_msg
 
 
@@ -55,9 +55,6 @@ BWRAP_SUCCESS_DIR = 'success'
 # suffixes for (hidden) paths next to the final location, used while deploying bwrap installations
 BWRAP_DEPLOY_NEW_SUFFIX = '.eb-bwrap-new'
 BWRAP_DEPLOY_OLD_SUFFIX = '.eb-bwrap-old'
-
-# number of lines of rsync output included in error message
-RSYNC_ERROR_OUTPUT_LINES = 10
 
 # extended attributes that mark a directory as opaque in the upper layer of an overlay
 OVERLAY_OPAQUE_XATTRS = ['user.overlay.opaque', 'trusted.overlay.opaque']
@@ -538,12 +535,13 @@ def rsync_installdir(new_dir, installdir):
             adjust_permissions(installdir, stat.S_IWUSR, add=True, onlydirs=True, recursive=True, relative=True)
 
     cmd = ['rsync', '--archive', '--delete-after', f'--link-dest={new_dir}/', f'{new_dir}/', f'{installdir}/']
-    res = run_shell_cmd(cmd, fail_on_error=False, with_hooks=False, use_bash=False)
-    if res.exit_code:
-        # only last lines of output in error message (full output is in the log, see run_shell_cmd)
-        output_tail = '\n'.join(res.output.strip().splitlines()[-RSYNC_ERROR_OUTPUT_LINES:])
+    try:
+        run_shell_cmd(cmd, with_hooks=False, use_bash=False)
+    except RunShellCmdError as err:
+        # report failed command like EasyBuild does for builds (with path to file with full output)
+        err.print()
         raise EasyBuildError(f"Failed to update {installdir} with rsync (old and new files may be mixed, "
-                             f"new installation directory {new_dir} is kept), last lines of output:\n{output_tail}")
+                             f"new installation directory {new_dir} is kept)") from err
     _log.info(f"Updated {installdir} with contents of {new_dir} using rsync")
 
     return [new_dir]
@@ -685,7 +683,7 @@ def det_deploy_overview(bwrap_installpath, install_subdirs, mod_relpaths, deploy
             f"* installations not (completely) deployed: {list_txt(not_deployed_subdirs)}\n"
             f"* module files deployed: {list_txt(deployed_mods)}\n"
             f"* module files not deployed: {list_txt(not_deployed_mods)}\n"
-            "Run EasyBuild with --bwrap-deploy again to complete it")
+            "Once the cause of the problem is fixed, run EasyBuild with --bwrap-deploy again to complete it")
 
 
 def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):

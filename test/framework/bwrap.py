@@ -31,6 +31,7 @@ import errno
 import glob
 import json
 import os
+import re
 import stat
 import sys
 from test.framework import TEST_ECS_DIR
@@ -389,7 +390,8 @@ class BwrapTest(EnhancedTestCase):
                          r"\* installations not \(completely\) deployed: foo/1.0, bar/2.0\n"
                          r"\* module files deployed: \(none\)\n"
                          r"\* module files not deployed: all/foo/1.0.lua, tools/foo/1.0.lua, all/bar/2.0.lua\n"
-                         r"Run EasyBuild with --bwrap-deploy again to complete it")
+                         r"Once the cause of the problem is fixed, run EasyBuild with --bwrap-deploy again "
+                         r"to complete it")
         overview_foo = (r"was not completed:\n"
                         r"\* installations deployed: foo/1.0\n"
                         r"\* installations not \(completely\) deployed: bar/2.0\n"
@@ -468,15 +470,22 @@ class BwrapTest(EnhancedTestCase):
         with mock.patch.dict(os.environ, {'PATH': ''}):
             self.assert_deploy_fails("Command 'rsync' not found", method='rsync')
 
-        # only last lines of output are included in error message (first line is line 11)
+        # failed rsync command is reported like EasyBuild does for builds (with path to file with full output)
         rsync = os.path.join(self.test_prefix, 'fake_rsync', 'rsync')
-        write_file(rsync, "#!/bin/bash\nfor i in $(seq 1 20); do echo \"rsync line $i\"; done\nexit 23\n")
+        write_file(rsync, "#!/bin/bash\necho 'rsync error: some files could not be transferred'\nexit 23\n")
         os.chmod(rsync, stat.S_IRWXU)
         with mock.patch.dict(os.environ, {'PATH': f"{os.path.dirname(rsync)}:{os.environ['PATH']}"}):
             error_pattern = (r"Failed to update .*/foo/1.0 with rsync \(old and new files may be mixed, "
-                             r"new installation directory .*/foo/.1.0.eb-bwrap-new is kept\), "
-                             r"last lines of output:\nrsync line 11\n(.*\n)*rsync line 20\n")
-            self.assert_deploy_fails(error_pattern, method='rsync')
+                             r"new installation directory .*/foo/.1.0.eb-bwrap-new is kept\)\n"
+                             r"Deploying installations from")
+            with self.mocked_stdout_stderr():
+                self.assertRaisesRegex(EasyBuildError, error_pattern, deploy_bwrap, self.bwrap_installpath,
+                                       method='rsync')
+                stderr = self.get_stderr()
+        self.assertIn("ERROR: Shell command failed!", stderr)
+        self.assertRegex(stderr, r"exit code +-> +23")
+        out_file = re.search(r"output \(stdout \+ stderr\) +-> +(\S+)", stderr).group(1)
+        self.assertEqual(read_file(out_file), "rsync error: some files could not be transferred\n")
 
     def test_deploy_bwrap_leftovers(self):
         """Test deploy_bwrap with leftovers of an earlier (interrupted) deploy."""
