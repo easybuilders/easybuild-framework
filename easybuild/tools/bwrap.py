@@ -737,7 +737,9 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
         #   software first, so modules never point to software that is not there yet)
         # - remove what is no longer needed (old installation or copy)
         for subdir, mod_relpaths in installations:
-            installdir = os.path.join(info['installpath_software'], subdir)
+            # if installation directory is a symlink, deploy to where it points to (as EasyBuild does for a build),
+            # rather than replacing the symlink
+            installdir = os.path.realpath(os.path.join(info['installpath_software'], subdir))
             print_msg(f"deploying {subdir}{dry_run_txt}", log=_log)
             trace_msg(f"copying installation {subdir} next to {installdir}")
             copying_installdir = installdir

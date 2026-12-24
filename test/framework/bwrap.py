@@ -426,6 +426,19 @@ class BwrapTest(EnhancedTestCase):
         # same installations can not be deployed twice
         self.assert_deploy_fails("No bwrap_info.json found")
 
+        # symlinked installation directory: deployed to where it points to, symlink is kept
+        for method in ['swap', 'rsync']:
+            self.setup_deploy()
+            target = os.path.join(self.test_prefix, 'elsewhere', 'foo', '1.0')
+            remove_dir(os.path.dirname(target))
+            mkdir(os.path.dirname(target), parents=True)
+            os.rename(self.foo_installdir, target)
+            symlink(target, self.foo_installdir)
+            self.deploy(method=method)
+            self.check_deployed()
+            self.assertEqual(os.readlink(self.foo_installdir), target)
+            self.assertEqual(os.listdir(os.path.dirname(target)), ['1.0'])
+
     def test_deploy_bwrap_failures(self):
         """Test deploy_bwrap when deploying fails: what was deployed is reported, deploying again completes it"""
         overview_none = (r"was not completed:\n"
