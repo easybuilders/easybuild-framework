@@ -384,11 +384,18 @@ def find_overlay_whiteouts(path):
     :param path: directory to search in
     :return: list of paths to whiteouts
     """
+    def raise_error(err):
+        raise EasyBuildError(f"Failed to check {err.filename} for overlay whiteouts: {err}")
+
     whiteouts = []
-    for dirpath, dirnames, filenames in os.walk(path):
+    # directories that can not be scanned are skipped by os.walk by default, so any whiteouts in them would be missed
+    for dirpath, dirnames, filenames in os.walk(path, onerror=raise_error):
         for name in dirnames + filenames:
             entry = os.path.join(dirpath, name)
-            st = os.lstat(entry)
+            try:
+                st = os.lstat(entry)
+            except OSError as err:
+                raise_error(err)
             if stat.S_ISCHR(st.st_mode) and st.st_rdev == 0:
                 whiteouts.append(entry)
     return whiteouts
