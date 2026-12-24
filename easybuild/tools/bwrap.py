@@ -60,7 +60,6 @@ BWRAP_DEPLOY_OLD_SUFFIX = '.eb-bwrap-old'
 # extended attributes that mark a directory as opaque in the upper layer of an overlay
 OVERLAY_OPAQUE_XATTRS = ['user.overlay.opaque', 'trusted.overlay.opaque']
 
-# global state to exchange info required when using bwrap between EasyBuild sessions
 # structure of bwrap info (written to bwrap_info.json): type of value for each key
 BWRAP_INFO_STRUCTURE = {
     'bwrap_cmd': list,
@@ -76,6 +75,7 @@ BWRAP_INFO_STRUCTURE = {
 # structure of each installation in bwrap info (see det_installations)
 BWRAP_INFO_INSTALLATION_STRUCTURE = {'install_subdir': str, 'module_file': str, 'module_symlinks': list}
 
+# global state to exchange info required when using bwrap between EasyBuild sessions
 _bwrap_info = {key: typ() for key, typ in BWRAP_INFO_STRUCTURE.items()}
 
 # configuration settings that are relevant for bwrap, used to check that they are the same for all easystack entries
