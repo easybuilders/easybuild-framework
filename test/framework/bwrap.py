@@ -240,15 +240,15 @@ class BwrapTest(EnhancedTestCase):
                     self.assertRaisesRegex(EasyBuildError, "jobs submitted", self.eb_main, [toy_ec] + args,
                                            raise_error=True)
 
-        # warning if overlays are used (for read-only install paths), since jobs running at the same time
-        # would use the same overlay upper layer
-        for bwrap_cmd, warning in [(['bwrap', '--bind', '/a', '/b'], False), (['bwrap', '--overlay', '/a'], True)]:
-            with mock.patch.dict(bwrap._bwrap_info, {'bwrap_cmd': bwrap_cmd}):
-                with self.mocked_stdout_stderr():
-                    check_bwrap_jobs()
-                    stderr = self.get_stderr()
-            self.assertEqual("WARNING: Multiple jobs running at the same time is not supported with overlays" in stderr,
-                             warning)
+        # warning if overlays are used (for read-only install paths)
+        with mock.patch.dict(bwrap._bwrap_info, {'bwrap_cmd': ['bwrap', '--bind', '/a', '/b']}):
+            with self.mocked_stdout_stderr():
+                check_bwrap_jobs()
+                self.assertEqual(self.get_stderr(), '')
+        with mock.patch.dict(bwrap._bwrap_info, {'bwrap_cmd': ['bwrap', '--overlay', '/a']}):
+            with self.mocked_stdout_stderr():
+                check_bwrap_jobs()
+                self.assertIn("WARNING: Multiple jobs running at the same time", self.get_stderr())
 
         # jobs would be submitted per easystack entry, so that's not supported
         easystack = os.path.join(self.test_prefix, 'easystack.yml')
