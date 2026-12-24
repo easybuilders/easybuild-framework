@@ -645,6 +645,8 @@ def check_bwrap_deploy(bwrap_installpath, method):
         if not os.path.exists(det_success_marker(bwrap_installpath, subdir)):
             problems.append(f"* {subdir}: installation not completed successfully "
                             f"(not marked as successful in {os.path.join(bwrap_installpath, BWRAP_SUCCESS_DIR)})")
+        elif not os.path.isdir(bwrap_installdir):
+            problems.append(f"* {subdir}: installation directory {bwrap_installdir} not found")
         elif used_overlay:
             whiteouts = find_overlay_whiteouts(bwrap_installdir)
             if whiteouts:

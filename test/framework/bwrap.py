@@ -365,9 +365,11 @@ class BwrapTest(EnhancedTestCase):
 
         # all problems are listed, nothing is deployed
         self.setup_deploy()
+        remove_dir(os.path.join(self.bwrap_software, 'foo', '1.0'))
         os.remove(os.path.join(self.bwrap_installpath, 'success', 'bar', '2.0'))
         os.remove(os.path.join(self.bwrap_modules, 'tools', 'foo', '1.0.lua'))
         error_pattern = (r"Not deploying installations from .*\n"
+                         r"\* foo/1.0: installation directory .*/bwrap/software/foo/1.0 not found\n"
                          r"\* bar/2.0: installation not completed successfully \(not marked as successful in "
                          r".*/bwrap/success\)\n"
                          r"\* tools/foo/1.0.lua: module file not found in")
