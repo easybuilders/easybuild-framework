@@ -523,9 +523,6 @@ def rsync_installdir(new_dir, installdir):
     :param installdir: installation directory to update
     :return: list with new installation directory, which is no longer needed (its files are hard linked)
     """
-    if not which('rsync', on_error=IGNORE):
-        raise EasyBuildError("Command 'rsync' not found, required to deploy installations with rsync")
-
     # rsync can not write in a read-only installation directory (--read-only-installdir);
     # permissions are set to those of the new installation directory by rsync
     if os.path.isdir(installdir) and not os.access(installdir, os.W_OK):
@@ -594,6 +591,8 @@ def check_bwrap_deploy(bwrap_installpath, method):
     """
     if method not in BWRAP_DEPLOY_METHODS:
         raise EasyBuildError(f"Unknown deploy method '{method}', should be one of: {', '.join(BWRAP_DEPLOY_METHODS)}")
+    if method == BWRAP_DEPLOY_RSYNC and not which('rsync', on_error=IGNORE):
+        raise EasyBuildError("Command 'rsync' not found, required to deploy installations with rsync")
 
     bwrap_info = read_bwrap_info_file(bwrap_installpath)
     bwrap_infopath = os.path.join(bwrap_installpath, BWRAP_INFO_JSON)

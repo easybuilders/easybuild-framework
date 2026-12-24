@@ -334,6 +334,9 @@ class BwrapTest(EnhancedTestCase):
 
         error_pattern = "Unknown deploy method 'foo', should be one of: swap, rsync"
         self.assert_deploy_fails(error_pattern, method='foo')
+        with mock.patch.dict(os.environ, {'PATH': ''}):
+            self.assert_deploy_fails("Command 'rsync' not found", method='rsync')
+        self.assertEqual(os.listdir(os.path.join(self.software, 'foo')), ['1.0'])
 
         # installations must have been built for the install paths EasyBuild is configured with
         init_config(args=[f"--installpath-modules={os.path.join(self.test_prefix, 'other')}"])
@@ -491,11 +494,8 @@ class BwrapTest(EnhancedTestCase):
         self.check_deployed()
 
     def test_deploy_bwrap_rsync_errors(self):
-        """Test deploy_bwrap with rsync method when rsync is not available or fails."""
+        """Test deploy_bwrap with rsync method when rsync fails."""
         self.setup_deploy()
-        with mock.patch.dict(os.environ, {'PATH': ''}):
-            self.assert_deploy_fails("Command 'rsync' not found", method='rsync')
-
         # failed rsync command is reported like EasyBuild does for builds (with path to file with full output)
         rsync = os.path.join(self.test_prefix, 'fake_rsync', 'rsync')
         write_file(rsync, "#!/bin/bash\necho 'rsync error: some files could not be transferred'\nexit 23\n")
