@@ -30,6 +30,7 @@ Authors:
 
 * Samuel Moors (Vrije Universiteit Brussel)
 """
+import functools
 import json
 import os
 import stat
@@ -242,6 +243,30 @@ def mark_bwrap_success(ec):
     _log.info(f"Installation marked as successful in bwrap namespace: {marker}")
 
 
+def lock_bwrap_installpath(func):
+    """
+    Decorator to lock bwrap install path (first argument) while running function, so --bwrap and --bwrap-deploy
+    do not change bwrap_info.json and success markers in the same bwrap install path at the same time
+    """
+    @functools.wraps(func)
+    def wrapper(bwrap_installpath, *args, **kwargs):
+        if build_option('ignore_locks') or build_option('dry_run') or build_option('extended_dry_run'):
+            return func(bwrap_installpath, *args, **kwargs)
+
+        # lock is in bwrap install path itself, since locks directory can be different for --bwrap and --bwrap-deploy
+        # (absolute lock name, so locks directory is not used)
+        lock_name = os.path.join(os.path.realpath(bwrap_installpath), '.locks', 'bwrap_installpath')
+        check_lock(lock_name)
+        create_lock(lock_name)
+        try:
+            return func(bwrap_installpath, *args, **kwargs)
+        finally:
+            remove_lock(lock_name)
+
+    return wrapper
+
+
+@lock_bwrap_installpath
 def prepare_bwrap(bwrap_installpath):
     """
     Prepare for running EasyBuild with bwrap:
@@ -730,6 +755,7 @@ def det_deploy_overview(bwrap_installpath, installations, deployed_subdirs, depl
             "Once the cause of the problem is fixed, run EasyBuild with --bwrap-deploy again to complete it")
 
 
+@lock_bwrap_installpath
 def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
     """
     Deploy installations of last EasyBuild run with --bwrap in specified bwrap install path to their final location;
