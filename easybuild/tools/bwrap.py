@@ -60,17 +60,22 @@ BWRAP_DEPLOY_OLD_SUFFIX = '.eb-bwrap-old'
 OVERLAY_OPAQUE_XATTRS = ['user.overlay.opaque', 'trusted.overlay.opaque']
 
 # global state to exchange info required when using bwrap between EasyBuild sessions
-_bwrap_info = {
-    'bwrap_cmd': [],
-    'bwrap_eb_options': [],
-    'bwrap_installpath': '',
-    'bwrap_installpath_software': '',
-    'bwrap_installpath_modules': '',
-    'installpath_modules': '',
-    'installpath_software': '',
+# structure of bwrap info (written to bwrap_info.json): type of value for each key
+BWRAP_INFO_STRUCTURE = {
+    'bwrap_cmd': list,
+    'bwrap_eb_options': list,
+    'bwrap_installpath': str,
+    'bwrap_installpath_software': str,
+    'bwrap_installpath_modules': str,
+    'installpath_modules': str,
+    'installpath_software': str,
     # installations with their module files, in dependency order
-    'installations': [],
+    'installations': list,
 }
+# structure of each installation in bwrap info (see det_installations)
+BWRAP_INFO_INSTALLATION_STRUCTURE = {'install_subdir': str, 'module_file': str, 'module_symlinks': list}
+
+_bwrap_info = {key: typ() for key, typ in BWRAP_INFO_STRUCTURE.items()}
 
 # configuration settings that are relevant for bwrap, used to check that they are the same for all easystack entries
 _bwrap_config = {}
@@ -179,6 +184,37 @@ def det_installations(specs):
                              '\n'.join('* ' + ec for ec in data_ecs))
 
     return installations
+
+
+def check_bwrap_info_structure(bwrap_info, descr):
+    """
+    Check structure of bwrap info (see BWRAP_INFO_STRUCTURE and BWRAP_INFO_INSTALLATION_STRUCTURE)
+
+    :param bwrap_info: bwrap info to check
+    :param descr: description of bwrap info, used in error message
+    """
+    if not isinstance(bwrap_info, dict):
+        raise EasyBuildError(f"Unexpected structure of {descr}: should be a dict")
+
+    # bwrap info itself and each installation in it, with their expected structure
+    to_check = [('', bwrap_info, BWRAP_INFO_STRUCTURE)]
+    if isinstance(bwrap_info.get('installations'), list):
+        to_check.extend((f"installations[{idx}]: ", inst, BWRAP_INFO_INSTALLATION_STRUCTURE)
+                        for idx, inst in enumerate(bwrap_info['installations']))
+
+    problems = []
+    for prefix, values, structure in to_check:
+        if not isinstance(values, dict):
+            problems.append(f"{prefix}should be a dict")
+            continue
+        for key, typ in structure.items():
+            if key not in values:
+                problems.append(f"{prefix}missing '{key}'")
+            elif not isinstance(values[key], typ):
+                problems.append(f"{prefix}'{key}' should be a {typ.__name__}")
+
+    if problems:
+        raise EasyBuildError(f"Unexpected structure of {descr}:\n" + '\n'.join(f"* {x}" for x in problems))
 
 
 def det_success_marker(bwrap_installpath, install_subdir):
@@ -321,6 +357,8 @@ def prepare_bwrap(bwrap_installpath):
 
     # write json file with bwrap install info into bwrap installpath
     bwrap_infopath = os.path.join(bwrap_installpath, BWRAP_INFO_JSON)
+    # same check as when reading it, so what is written can always be read
+    check_bwrap_info_structure(_bwrap_info, 'bwrap info')
     write_file(bwrap_infopath, json.dumps(_bwrap_info, indent=2, sort_keys=True), backup=True)
 
     print_msg('Building/installing in bwrap namespace')
@@ -359,8 +397,7 @@ def read_bwrap_info_file(bwrap_installpath):
     except (OSError, ValueError) as err:
         raise EasyBuildError(f"Failed to read {bwrap_infopath}: {err}") from err
 
-    if not bwrap_info.get('bwrap_cmd'):
-        raise EasyBuildError(f"No bwrap command found in {bwrap_infopath}")
+    check_bwrap_info_structure(bwrap_info, bwrap_infopath)
 
     return bwrap_info
 
@@ -625,13 +662,9 @@ def check_bwrap_deploy(bwrap_installpath, method):
         raise EasyBuildError(f"Installations in {bwrap_installpath} were built for other install paths than "
                              "EasyBuild is configured with:\n" + '\n'.join(mismatches))
 
-    installations = bwrap_info.get('installations')
-    if installations is None:
-        raise EasyBuildError(f"No installations found in {bwrap_infopath} (created by an older EasyBuild version?), "
-                             "run EasyBuild with --bwrap again before deploying")
-
     # installations to deploy, in dependency order, with paths to their module files
-    installations = [(x['install_subdir'], [x['module_file']] + x['module_symlinks']) for x in installations]
+    installations = [(x['install_subdir'], [x['module_file']] + x['module_symlinks'])
+                     for x in bwrap_info['installations']]
     all_mod_relpaths = [relpath for _, mod_relpaths in installations for relpath in mod_relpaths]
 
     # only deploy within the install paths

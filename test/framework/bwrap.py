@@ -186,6 +186,12 @@ class BwrapTest(EnhancedTestCase):
         self.assertEqual(bwrap_info['installations'], installations)
         self.assertExists(os.path.join(bwrap_modules, 'all', 'foo', '0.9.lua'))
 
+        # bwrap info is checked before writing it, with same check as when reading it
+        set_bwrap_info('installations', [{'install_subdir': 'foo/1.0', 'module_file': 'all/foo/1.0.lua'}])
+        error_pattern = r"Unexpected structure of bwrap info:\n\* installations\[0\]: missing 'module_symlinks'$"
+        with self.mocked_stdout_stderr():
+            self.assertRaisesRegex(EasyBuildError, error_pattern, prepare_bwrap, bwrap_installpath)
+
         # read-only install paths: overlays on the closest existing directory (only once per directory),
         # with parent directories mounted before their subdirectories;
         # existing modules are not copied, but the module directories are pre-created in the upper layer
@@ -301,6 +307,8 @@ class BwrapTest(EnhancedTestCase):
 
         bwrap_info = {
             'bwrap_cmd': ['bwrap'],
+            'bwrap_eb_options': ['--disable-bwrap'],
+            'bwrap_installpath': self.bwrap_installpath,
             'installpath_software': self.software,
             'installpath_modules': self.modules,
             'bwrap_installpath_software': self.bwrap_software,
@@ -355,14 +363,20 @@ class BwrapTest(EnhancedTestCase):
         self.assert_deploy_fails(error_pattern)
         init_config()
 
+        # structure of bwrap_info.json must be as expected
+        bwrap_info = json.loads(read_file(self.bwrap_infopath))
+        bwrap_info['installations'][0]['module_symlinks'] = 'tools/foo/1.0.lua'
+        write_file(self.bwrap_infopath, json.dumps(bwrap_info))
+        error_pattern = r"Unexpected structure of .*:\n\* installations\[0\]: 'module_symlinks' should be a list$"
+        self.assert_deploy_fails(error_pattern)
+
         # paths of installations and module files must stay within the install paths
+        self.setup_deploy()
         bwrap_info = json.loads(read_file(self.bwrap_infopath))
         bwrap_info['installations'][0]['install_subdir'] = '../foo/1.0'
-        bwrap_info['installations'][1]['module_file'] = None
         bwrap_info['installations'][1]['module_symlinks'] = ['/tmp/bar/2.0.lua']
         write_file(self.bwrap_infopath, json.dumps(bwrap_info))
-        error_pattern = (r"Invalid paths in .* \(must be relative, without '..'\): "
-                         r"\.\./foo/1.0, None, /tmp/bar/2.0.lua$")
+        error_pattern = r"Invalid paths in .* \(must be relative, without '..'\): \.\./foo/1.0, /tmp/bar/2.0.lua$"
         self.assert_deploy_fails(error_pattern)
 
         # all problems are listed, nothing is deployed
