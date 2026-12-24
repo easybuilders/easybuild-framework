@@ -206,7 +206,9 @@ class BwrapTest(EnhancedTestCase):
         bwrap_infopath = os.path.join(bwrap_installpath, 'bwrap_info.json')
         bwrap_info_txt = read_file(bwrap_infopath)
         error_pattern = (r"Installations of an earlier --bwrap run in .*/bwrap are not deployed yet: deploy them with "
-                         r"--bwrap-deploy, or remove .*/bwrap/bwrap_info.json to discard them$")
+                         r"--bwrap-deploy, or use another bwrap install path \(--bwrap-installpath\). "
+                         r"To discard them instead, wait until that run has finished \(including its jobs\), "
+                         r"then remove .*/bwrap/bwrap_info.json$")
         self.assertRaisesRegex(EasyBuildError, error_pattern, prepare_bwrap, bwrap_installpath)
         self.assertEqual(read_file(bwrap_infopath), bwrap_info_txt)
         os.remove(bwrap_infopath)

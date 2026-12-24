@@ -281,7 +281,10 @@ def prepare_bwrap(bwrap_installpath):
     bwrap_infopath = os.path.join(bwrap_installpath, BWRAP_INFO_JSON)
     if os.path.exists(bwrap_infopath):
         raise EasyBuildError(f"Installations of an earlier --bwrap run in {bwrap_installpath} are not deployed yet: "
-                             f"deploy them with --bwrap-deploy, or remove {bwrap_infopath} to discard them")
+                             "deploy them with --bwrap-deploy, "
+                             "or use another bwrap install path (--bwrap-installpath). "
+                             "To discard them instead, wait until that run has finished (including its jobs), "
+                             f"then remove {bwrap_infopath}")
 
     set_bwrap_info('bwrap_installpath', bwrap_installpath)
 
