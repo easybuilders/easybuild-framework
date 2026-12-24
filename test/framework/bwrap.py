@@ -561,10 +561,8 @@ class BwrapTest(EnhancedTestCase):
         self.deploy()
         self.check_deployed()
 
-    def test_deploy_bwrap_rsync_errors(self):
-        """Test deploy_bwrap with rsync method when rsync fails."""
+        # if rsync fails, it is reported like EasyBuild does for builds (with path to file with full output)
         self.setup_deploy()
-        # failed rsync command is reported like EasyBuild does for builds (with path to file with full output)
         rsync = os.path.join(self.test_prefix, 'fake_rsync', 'rsync')
         write_file(rsync, "#!/bin/bash\necho 'rsync error: some files could not be transferred'\nexit 23\n")
         os.chmod(rsync, stat.S_IRWXU)
@@ -577,6 +575,8 @@ class BwrapTest(EnhancedTestCase):
                                        method='rsync')
                 stderr = self.get_stderr()
         self.assertIn("ERROR: Shell command failed!", stderr)
+        self.deploy()
+        self.check_deployed()
 
     def test_deploy_bwrap_leftovers(self):
         """Test deploy_bwrap with leftovers of an earlier (interrupted) deploy."""
