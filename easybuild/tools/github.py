@@ -693,7 +693,8 @@ def fetch_files_from_commit(commit, files=None, path=None, github_account=None, 
     """
     Fetch files from a specific commit.
 
-    If 'files' is None, all files touched in the commit are used.
+    If 'files' is None, all files touched in the commit that are located in easybuild/easyconfigs
+    (or easybuild/easyblocks, depending on the repository) are used.
     """
     if github_account is None:
         github_account = build_option('pr_target_account')
@@ -707,6 +708,7 @@ def fetch_files_from_commit(commit, files=None, path=None, github_account=None, 
         easybuild_subdir = os.path.join('easybuild', 'easyblocks')
     else:
         raise EasyBuildError("Unknown repo: %s", github_repo)
+    subdir_prefix = easybuild_subdir + os.path.sep
 
     if path is None:
         if github_repo == GITHUB_EASYCONFIGS_REPO:
@@ -758,6 +760,10 @@ def fetch_files_from_commit(commit, files=None, path=None, github_account=None, 
         files = det_patched_files(txt=diff_txt, omit_ab_prefix=True, github=True, filter_deleted=True)
         _log.debug("List of patched files for commit %s: %s", commit, files)
 
+        # ignore files that are not easyconfigs/easyblocks, like tests or setup.py
+        files = [f for f in files if f.startswith(subdir_prefix)]
+        _log.debug("List of patched files for commit %s located in %s: %s", commit, easybuild_subdir, files)
+
     # download tarball for specific commit
     repo_commit = download_repo(repo=github_repo, commit=commit, account=github_account)
 
@@ -769,7 +775,6 @@ def fetch_files_from_commit(commit, files=None, path=None, github_account=None, 
 
     # copy specified files to directory where they're expected to be found
     file_paths = []
-    subdir_prefix = easybuild_subdir + os.path.sep
     for file in files:
 
         # if only filename is specified, we need to determine the file path
