@@ -101,15 +101,16 @@ class BwrapTest(EnhancedTestCase):
                 ('all/Compiler/GCC/6.4.0-2.28/hwloc/1.11.8.lua', []),
             ]))
         for mns, syntax, suffix, expected_mods in test_cases:
-            os.environ['EASYBUILD_MODULE_NAMING_SCHEME'] = mns
-            init_config(args=['--module-syntax=%s' % syntax],
-                        build_options={'robot_path': TEST_ECS_DIR, 'suffix_modules_path': suffix})
-            ecs, _ = parse_easyconfigs([(hwloc_ec, False)])
-            specs = resolve_dependencies(ecs, self.modtool, retain_all_deps=True)
-            expected = [{'install_subdir': subdir, 'module_file': mod_file, 'module_symlinks': mod_symlinks}
-                        for subdir, (mod_file, mod_symlinks) in zip([gcc_subdir, hwloc_subdir], expected_mods)]
-            # dummy entries for dependencies without an easyconfig are skipped
-            self.assertEqual(det_installations([{'ec': None}] + specs), expected)
+            with self.subTest(mns=mns, syntax=syntax, suffix=suffix):
+                os.environ['EASYBUILD_MODULE_NAMING_SCHEME'] = mns
+                init_config(args=['--module-syntax=%s' % syntax],
+                            build_options={'robot_path': TEST_ECS_DIR, 'suffix_modules_path': suffix})
+                ecs, _ = parse_easyconfigs([(hwloc_ec, False)])
+                specs = resolve_dependencies(ecs, self.modtool, retain_all_deps=True)
+                expected = [{'install_subdir': subdir, 'module_file': mod_file, 'module_symlinks': mod_symlinks}
+                            for subdir, (mod_file, mod_symlinks) in zip([gcc_subdir, hwloc_subdir], expected_mods)]
+                # dummy entries for dependencies without an easyconfig are skipped
+                self.assertEqual(det_installations([{'ec': None}] + specs), expected)
 
         # easyconfigs with data_sources are not supported (all of them are listed in the error)
         specs = [{'ec': None, 'spec': None}]
@@ -418,47 +419,50 @@ class BwrapTest(EnhancedTestCase):
 
     def test_deploy_bwrap(self):
         """Test deploy_bwrap function."""
+        # removed directories, with foo module file at that time
+        removed = []
+        orig_remove_dir = bwrap.remove_dir
+
+        def fake_remove_dir(path):
+            removed.append((path, read_file(self.foo_module)))
+            orig_remove_dir(path)
+
         for method in ['swap', 'rsync']:
-            # read-only installation directories (--read-only-installdir) are supported
-            self.setup_deploy(read_only=True)
-            foo_inode = os.stat(self.foo_installdir).st_ino
+            with self.subTest(method=method):
+                # read-only installation directories (--read-only-installdir) are supported
+                self.setup_deploy(read_only=True)
+                foo_inode = os.stat(self.foo_installdir).st_ino
 
-            # old installation (swap) or copy (rsync) is only removed once the module files are in place
-            superseded = os.path.join(self.software, 'foo', '.1.0.eb-bwrap-old' if method == 'swap' else
-                                      '.1.0.eb-bwrap-new')
-            foo_module_when_removed = []
-            orig_remove_dir = bwrap.remove_dir
-
-            def fake_remove_dir(path):
-                if path == superseded:
-                    foo_module_when_removed.append(read_file(self.foo_module))
-                orig_remove_dir(path)
-
-            with mock.patch.object(bwrap, 'remove_dir', side_effect=fake_remove_dir):
-                stderr = self.deploy(method=method)
-            self.assertEqual(stderr, '')
-            self.check_deployed()
-            self.assertEqual(foo_module_when_removed, ['new foo/1.0 module'])
-            # rsync replaces files one by one, so the installation directory is not replaced
-            self.assertEqual(os.stat(self.foo_installdir).st_ino == foo_inode, method == 'rsync')
-            # installations are copied, so bwrap installation directories are kept
-            self.assertExists(os.path.join(self.bwrap_software, 'foo', '1.0', 'new.txt'))
+                removed.clear()
+                with mock.patch.object(bwrap, 'remove_dir', side_effect=fake_remove_dir):
+                    stderr = self.deploy(method=method)
+                self.assertEqual(stderr, '')
+                self.check_deployed()
+                # old installation (swap) or copy (rsync) is only removed once the module files are in place
+                superseded = os.path.join(self.software, 'foo', '.1.0.eb-bwrap-old' if method == 'swap' else
+                                          '.1.0.eb-bwrap-new')
+                self.assertIn((superseded, 'new foo/1.0 module'), removed)
+                # rsync replaces files one by one, so the installation directory is not replaced
+                self.assertEqual(os.stat(self.foo_installdir).st_ino == foo_inode, method == 'rsync')
+                # installations are copied, so bwrap installation directories are kept
+                self.assertExists(os.path.join(self.bwrap_software, 'foo', '1.0', 'new.txt'))
 
         # same installations can not be deployed twice
         self.assert_deploy_fails("No bwrap_info.json found")
 
         # symlinked installation directory: deployed to where it points to, symlink is kept
         for method in ['swap', 'rsync']:
-            self.setup_deploy()
-            target = os.path.join(self.test_prefix, 'elsewhere', 'foo', '1.0')
-            remove_dir(os.path.dirname(target))
-            mkdir(os.path.dirname(target), parents=True)
-            os.rename(self.foo_installdir, target)
-            symlink(target, self.foo_installdir)
-            self.deploy(method=method)
-            self.check_deployed()
-            self.assertEqual(os.readlink(self.foo_installdir), target)
-            self.assertEqual(os.listdir(os.path.dirname(target)), ['1.0'])
+            with self.subTest(method=method):
+                self.setup_deploy()
+                target = os.path.join(self.test_prefix, 'elsewhere', 'foo', '1.0')
+                remove_dir(os.path.dirname(target))
+                mkdir(os.path.dirname(target), parents=True)
+                os.rename(self.foo_installdir, target)
+                symlink(target, self.foo_installdir)
+                self.deploy(method=method)
+                self.check_deployed()
+                self.assertEqual(os.readlink(self.foo_installdir), target)
+                self.assertEqual(os.listdir(os.path.dirname(target)), ['1.0'])
 
     def test_deploy_bwrap_failures(self):
         """Test deploy_bwrap when deploying fails: what was deployed is reported, deploying again completes it"""
@@ -604,45 +608,46 @@ class BwrapTest(EnhancedTestCase):
             return sorted(state)
 
         for method in ['swap', 'rsync']:
-            # read-only, so rsync method has to make installation directory writable
-            self.setup_deploy(read_only=True)
-            # leftover that would be removed (not printed in the test environment, which is silent)
-            write_file(os.path.join(self.software, 'foo', '.1.0.eb-bwrap-new', 'leftover.txt'), 'leftover')
-            state = get_state()
-            args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={self.bwrap_installpath}',
-                    '--extended-dry-run', f'--bwrap-deploy-method={method}', '--trace']
-            with self.mocked_stdout_stderr():
-                self.eb_main(args, raise_error=True)
-                stdout = self.get_stdout()
-            self.assertEqual(get_state(), state)
+            with self.subTest(method=method):
+                # read-only, so rsync method has to make installation directory writable
+                self.setup_deploy(read_only=True)
+                # leftover that would be removed (not printed in the test environment, which is silent)
+                write_file(os.path.join(self.software, 'foo', '.1.0.eb-bwrap-new', 'leftover.txt'), 'leftover')
+                state = get_state()
+                args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={self.bwrap_installpath}',
+                        '--extended-dry-run', f'--bwrap-deploy-method={method}', '--trace']
+                with self.mocked_stdout_stderr():
+                    self.eb_main(args, raise_error=True)
+                    stdout = self.get_stdout()
+                self.assertEqual(get_state(), state)
 
-            new_dir = os.path.join(self.software, 'foo', '.1.0.eb-bwrap-new')
-            new_symlink = os.path.join(self.modules, 'tools', 'foo', '.1.0.lua.eb-bwrap-new~')
-            expected = [
-                f"== deploying installations from {self.bwrap_installpath} [DRY RUN]\n",
-                # line per installation, each trace message followed by what would be done
-                f"== deploying foo/1.0 [DRY RUN]\n"
-                f"  >> copying installation foo/1.0 next to {self.foo_installdir}\n"
-                f"copied directory {os.path.join(self.bwrap_software, 'foo', '1.0')} to {new_dir}",
-                f"  >> copying module file all/foo/1.0.lua next to {self.foo_module}\n"
-                f"copied file {os.path.join(self.bwrap_modules, 'all', 'foo', '1.0.lua')} to ",
-                "== deploying bar/2.0 [DRY RUN]\n",
-                f"  >> putting installation in place: bar/2.0 -> {os.path.join(self.software, 'bar', '2.0')}\n",
-                f"  >> putting module file in place: tools/foo/1.0.lua -> "
-                f"{os.path.join(self.modules, 'tools', 'foo', '1.0.lua')}\n"
-                f"renamed new module file {new_symlink} to ",
-                f"created symlink {new_symlink} to {self.foo_module}",
-                f"renamed {self.bwrap_infopath} to {self.bwrap_infopath}.deployed",
-                "dry run, so 2 installation(s) with their module files were not deployed",
-            ]
-            if method == 'swap':
-                expected.append(f"renamed old installation {self.foo_installdir} to ")
-            else:
-                # rsync command is not printed in the test environment (which is silent)
-                expected.append(f"made directories in {self.foo_installdir} writable")
-            for line in expected:
-                self.assertIn(line, stdout)
-            self.assertNotIn("log file:", stdout)
+                new_dir = os.path.join(self.software, 'foo', '.1.0.eb-bwrap-new')
+                new_symlink = os.path.join(self.modules, 'tools', 'foo', '.1.0.lua.eb-bwrap-new~')
+                expected = [
+                    f"== deploying installations from {self.bwrap_installpath} [DRY RUN]\n",
+                    # line per installation, each trace message followed by what would be done
+                    f"== deploying foo/1.0 [DRY RUN]\n"
+                    f"  >> copying installation foo/1.0 next to {self.foo_installdir}\n"
+                    f"copied directory {os.path.join(self.bwrap_software, 'foo', '1.0')} to {new_dir}",
+                    f"  >> copying module file all/foo/1.0.lua next to {self.foo_module}\n"
+                    f"copied file {os.path.join(self.bwrap_modules, 'all', 'foo', '1.0.lua')} to ",
+                    "== deploying bar/2.0 [DRY RUN]\n",
+                    f"  >> putting installation in place: bar/2.0 -> {os.path.join(self.software, 'bar', '2.0')}\n",
+                    f"  >> putting module file in place: tools/foo/1.0.lua -> "
+                    f"{os.path.join(self.modules, 'tools', 'foo', '1.0.lua')}\n"
+                    f"renamed new module file {new_symlink} to ",
+                    f"created symlink {new_symlink} to {self.foo_module}",
+                    f"renamed {self.bwrap_infopath} to {self.bwrap_infopath}.deployed",
+                    "dry run, so 2 installation(s) with their module files were not deployed",
+                ]
+                if method == 'swap':
+                    expected.append(f"renamed old installation {self.foo_installdir} to ")
+                else:
+                    # rsync command is not printed in the test environment (which is silent)
+                    expected.append(f"made directories in {self.foo_installdir} writable")
+                for line in expected:
+                    self.assertIn(line, stdout)
+                self.assertNotIn("log file:", stdout)
 
         # with --dry-run, only installations and module files that would be deployed are listed
         self.setup_deploy()
