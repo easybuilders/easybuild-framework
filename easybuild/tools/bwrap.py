@@ -498,6 +498,7 @@ def stage_installdir(bwrap_installdir, installdir):
             os.removexattr(new_dir, xattr, follow_symlinks=False)
             _log.info(f"Removed extended attribute {xattr} (overlay opaque directory marker) from {new_dir}")
         except OSError:
+            # not set (normal case), or not permitted (trusted.* as non-root): nothing to remove
             pass
 
     return superseded
