@@ -39,11 +39,11 @@ from easybuild.framework.easyconfig.tools import process_easyconfig
 from easybuild.tools import config
 from easybuild.tools.build_log import EasyBuildError
 from easybuild.tools.config import get_module_syntax, update_build_option
-from easybuild.tools.filetools import adjust_permissions, mkdir, remove_dir, which, write_file
+from easybuild.tools.filetools import adjust_permissions, mkdir, read_file, remove_dir, which, write_file
 from easybuild.tools.job import pbs_python
 from easybuild.tools.job.pbs_python import PbsPython
 from easybuild.tools.options import parse_options
-from easybuild.tools.parallelbuild import build_easyconfigs_in_parallel, submit_jobs
+from easybuild.tools.parallelbuild import build_easyconfigs_in_parallel, prepare_easyconfig, submit_jobs
 from easybuild.tools.robot import resolve_dependencies
 
 
@@ -316,6 +316,31 @@ class ParallelBuildTest(EnhancedTestCase):
         update_build_option('job_eb_cmd', "/just/testing/bin/eb --debug")
         cmd = submit_jobs(process_easyconfig(TOY_EC), eb_go.generate_cmd_line(), testing=True)
         self.assertIn(" && /just/testing/bin/eb --debug %(spec)s ", cmd)
+
+    def test_prepare_easyconfig_shell_cmd_error(self):
+        """Test prepare_easyconfig (used for --job) when a shell command fails while fetching sources."""
+        init_config(build_options={'robot_path': TEST_ECS_DIR, 'valid_module_classes': config.module_classes()})
+
+        test_ec = os.path.join(self.test_prefix, 'test.eb')
+        test_ec_txt = '\n'.join([
+            read_file(TOY_EC),
+            'sources = [{',
+            '    "filename": "test.tar.gz",',
+            '    "git_config": {"url": "file://%s", "repo_name": "nosuchrepo", "tag": "main"},' % self.test_prefix,
+            '}]',
+            'patches = []',
+            'checksums = []',
+        ])
+        write_file(test_ec, test_ec_txt)
+        ec = process_easyconfig(test_ec)[0]
+
+        error_pattern = "An error occurred while preparing .*: Shell command 'git' failed!"
+        with self.mocked_stdout_stderr():
+            self.assertErrorRegex(EasyBuildError, error_pattern, prepare_easyconfig, ec)
+            stderr = self.get_stderr()
+
+        self.assertIn("ERROR: Shell command failed!", stderr)
+        self.assertRegex(stderr, r"full command\s+->\s+git clone .*nosuchrepo\.git")
 
     def test_build_easyconfigs_in_parallel_slurm(self):
         """Test build_easyconfigs_in_parallel(), using (mocked) Slurm as backend for --job."""
