@@ -65,7 +65,7 @@ from easybuild.framework.easyconfig.tools import categorize_files_by_type, dep_g
 from easybuild.framework.easyconfig.tools import det_easyconfig_paths, dump_env_script, get_paths_for
 from easybuild.framework.easyconfig.tools import parse_easyconfigs, review_pr, run_contrib_checks, skip_available
 from easybuild.framework.easyconfig.tweak import obtain_ec_for, tweak
-from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_installations, get_bwrap_info
+from easybuild.tools.bwrap import check_bwrap_config, check_bwrap_jobs, deploy_bwrap, det_installations, get_bwrap_info
 from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, update_bwrap_info
 from easybuild.tools.config import build_option, find_last_log, get_repository, get_repositorypath
 from easybuild.tools.containers.common import containerize
@@ -625,6 +625,7 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
         # jobs are run in bwrap namespace, which must be prepared before submitting them (once for all jobs)
         if options.bwrap and get_bwrap_info('installations'):
             prepare_bwrap(get_bwrap_info('bwrap_installpath'))
+            check_bwrap_jobs()
         submit_jobs(ordered_ecs, eb_go.generate_cmd_line(), testing=testing, tweak_map=tweak_map)
         if not testing:
             print_msg("Submitted parallel build jobs, exiting now")

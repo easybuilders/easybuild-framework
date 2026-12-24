@@ -40,7 +40,7 @@ from unittest import TextTestRunner, mock
 from easybuild.framework.easyconfig.tools import parse_easyconfigs
 from easybuild.tools.build_log import EasyBuildError
 import easybuild.tools.bwrap as bwrap
-from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_installations, get_bwrap_info
+from easybuild.tools.bwrap import check_bwrap_config, check_bwrap_jobs, deploy_bwrap, det_installations, get_bwrap_info
 from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, set_bwrap_info, update_bwrap_info
 from easybuild.tools.filetools import adjust_permissions, mkdir, read_file, remove_dir, symlink, write_file
 from easybuild.tools.modules import Lmod
@@ -239,6 +239,16 @@ class BwrapTest(EnhancedTestCase):
                 with self.mocked_stdout_stderr():
                     self.assertRaisesRegex(EasyBuildError, "jobs submitted", self.eb_main, [toy_ec] + args,
                                            raise_error=True)
+
+        # warning if overlays are used (for read-only install paths), since jobs running at the same time
+        # would use the same overlay upper layer
+        for bwrap_cmd, warning in [(['bwrap', '--bind', '/a', '/b'], False), (['bwrap', '--overlay', '/a'], True)]:
+            with mock.patch.dict(bwrap._bwrap_info, {'bwrap_cmd': bwrap_cmd}):
+                with self.mocked_stdout_stderr():
+                    check_bwrap_jobs()
+                    stderr = self.get_stderr()
+            self.assertEqual("WARNING: Multiple jobs running at the same time is not supported with overlays" in stderr,
+                             warning)
 
         # jobs would be submitted per easystack entry, so that's not supported
         easystack = os.path.join(self.test_prefix, 'easystack.yml')

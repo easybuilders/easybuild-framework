@@ -333,6 +333,15 @@ def prepare_bwrap(bwrap_installpath):
     os.environ['EB_BWRAP_CMD'] = bwrap_cmd_str
 
 
+def check_bwrap_jobs():
+    """Warn if overlays are used with --job (overlays must not share an upper layer)"""
+    if '--overlay' in get_bwrap_info('bwrap_cmd'):
+        print_warning("Multiple jobs running at the same time is not supported with overlays (needed for read-only "
+                      "install paths): they would all use the same directory as overlay upper layer, so installations "
+                      "may end up incomplete or corrupted without any error.\n"
+                      "Running 'eb --bwrap' without --job in a single job avoids this.", log=_log)
+
+
 def read_bwrap_info_file(bwrap_installpath):
     """
     Read bwrap_info.json file in specified bwrap install path
