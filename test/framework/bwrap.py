@@ -358,9 +358,11 @@ class BwrapTest(EnhancedTestCase):
         # paths of installations and module files must stay within the install paths
         bwrap_info = json.loads(read_file(self.bwrap_infopath))
         bwrap_info['installations'][0]['install_subdir'] = '../foo/1.0'
+        bwrap_info['installations'][1]['module_file'] = None
         bwrap_info['installations'][1]['module_symlinks'] = ['/tmp/bar/2.0.lua']
         write_file(self.bwrap_infopath, json.dumps(bwrap_info))
-        error_pattern = r"Invalid paths in .* \(must be relative, without '..'\): \.\./foo/1.0, /tmp/bar/2.0.lua$"
+        error_pattern = (r"Invalid paths in .* \(must be relative, without '..'\): "
+                         r"\.\./foo/1.0, None, /tmp/bar/2.0.lua$")
         self.assert_deploy_fails(error_pattern)
 
         # all problems are listed, nothing is deployed

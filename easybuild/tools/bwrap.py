@@ -632,7 +632,7 @@ def check_bwrap_deploy(bwrap_installpath, method):
     invalid_paths = [x for x in install_subdirs + all_mod_relpaths if not is_safe_relpath(x)]
     if invalid_paths:
         raise EasyBuildError(f"Invalid paths in {bwrap_infopath} (must be relative, without '..'): "
-                             f"{', '.join(invalid_paths)}")
+                             f"{', '.join(str(x) for x in invalid_paths)}")
 
     bwrap_installpath_software = bwrap_info['bwrap_installpath_software']
     bwrap_installpath_modules = bwrap_info['bwrap_installpath_modules']
