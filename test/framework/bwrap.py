@@ -561,6 +561,23 @@ class BwrapTest(EnhancedTestCase):
         self.deploy()
         self.check_deployed()
 
+        # if copying module file of bar/2.0 fails, the (partial) copy is removed, and the copy of bar/2.0 too
+        self.setup_deploy()
+
+        def fake_copy_file(path, target_path, **kwargs):
+            if target_path.endswith('bar/.2.0.lua.eb-bwrap-new~'):
+                write_file(target_path, 'partial')
+                raise EasyBuildError("No space left on device")
+            orig_copy_file(path, target_path, **kwargs)
+
+        orig_copy_file = bwrap.copy_file
+        with mock.patch.object(bwrap, 'copy_file', side_effect=fake_copy_file):
+            self.assert_deploy_fails(r"No space left on device\n.*" + overview_foo)
+        self.assertEqual(os.listdir(os.path.join(self.modules, 'all', 'bar')), [])
+        self.assertEqual(os.listdir(os.path.join(self.software, 'bar')), ['2.0'])
+        self.deploy()
+        self.check_deployed()
+
         # if rsync fails, it is reported like EasyBuild does for builds (with path to file with full output)
         self.setup_deploy()
         rsync = os.path.join(self.test_prefix, 'fake_rsync', 'rsync')

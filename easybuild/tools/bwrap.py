@@ -599,19 +599,15 @@ def rsync_installdir(new_dir, installdir):
     return [new_dir]
 
 
-def stage_module_file(bwrap_mod_path, mod_path):
+def stage_module_file(bwrap_mod_path, new_path):
     """
     Copy bwrap module file (or symlink to module file) next to its final location,
     so it can be put in place (atomically) by renaming it
 
     :param bwrap_mod_path: path to module file (or symlink) in bwrap install path
-    :param mod_path: final path to module file (or symlink)
-    :return: path to copy of module file (or symlink)
+    :param new_path: path to copy module file (or symlink) to, next to its final location
     """
-    mod_dir, name = os.path.split(mod_path)
-    # trailing '~' (backup file), so it is never picked up as a module file, by both Lmod and Environment Modules
-    # (leading '.' alone is not enough, that only makes it a hidden module)
-    new_path = os.path.join(mod_dir, f'.{name}{BWRAP_DEPLOY_NEW_SUFFIX}~')
+    mod_dir = os.path.dirname(new_path)
     if os.path.lexists(new_path):
         _log.info(f"Removing {new_path}, left behind by an earlier deploy")
         remove_file(new_path)
@@ -627,8 +623,6 @@ def stage_module_file(bwrap_mod_path, mod_path):
     else:
         # parent directories are created when copying
         copy_file(bwrap_mod_path, new_path)
-
-    return new_path
 
 
 def check_bwrap_deploy(bwrap_installpath, method):
@@ -759,8 +753,9 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
         return
 
     deployed_subdirs, deployed_mods = [], []
-    # installation directory that is being copied next to (if copying fails, the partial copy is removed)
-    copying_installdir = None
+    # installation directory that is being copied next to, together with its module files
+    # (if copying fails, the (partial) copy is removed)
+    staging_installdir = None
     # copies of module files that are not put in place yet
     staged_mod_paths = []
     # lock for installation that is being deployed (same as for building it, so that is not done at the same time)
@@ -787,18 +782,22 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
                 # only remove lock if it was created here (not if it exists already)
                 lock_name = name
             trace_msg(f"copying installation {subdir} next to {installdir}")
-            copying_installdir = installdir
+            staging_installdir = installdir
             bwrap_installdir = os.path.join(info['bwrap_installpath_software'], subdir)
             superseded = stage_installdir(bwrap_installdir, installdir)
-            copying_installdir = None
 
             mod_paths = {relpath: os.path.join(info['installpath_modules'], relpath) for relpath in mod_relpaths}
             new_mod_paths = {}
             for relpath, mod_path in mod_paths.items():
                 trace_msg(f"copying module file {relpath} next to {mod_path}")
                 bwrap_mod_path = os.path.join(info['bwrap_installpath_modules'], relpath)
-                new_mod_paths[relpath] = stage_module_file(bwrap_mod_path, mod_path)
+                # trailing '~' (backup file), so it is never picked up as a module file, by both Lmod and
+                # Environment Modules (leading '.' alone is not enough, that only makes it a hidden module)
+                new_mod_paths[relpath] = det_deploy_paths(mod_path)[0] + '~'
+                # added before copying, so a partial copy is also removed if copying fails
                 staged_mod_paths.append(new_mod_paths[relpath])
+                stage_module_file(bwrap_mod_path, new_mod_paths[relpath])
+            staging_installdir = None
 
             trace_msg(f"putting installation in place: {subdir} -> {installdir}")
             superseded.extend(replace_installdir(installdir, method=method))
@@ -827,10 +826,10 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
             print_warning(overview, log=_log)
             raise
 
-        # if copying an installation failed, remove what was copied (e.g. to free up disk space)
-        if copying_installdir:
-            new_dir = det_deploy_paths(copying_installdir)[0]
-            _log.info(f"Removing {new_dir}, since copying it failed")
+        # if copying an installation or its module files failed, remove what was copied (e.g. to free up disk space)
+        if staging_installdir:
+            new_dir = det_deploy_paths(staging_installdir)[0]
+            _log.info(f"Removing {new_dir}, since copying it or its module files failed")
             try:
                 remove_dir(new_dir)
             except EasyBuildError as err2:
