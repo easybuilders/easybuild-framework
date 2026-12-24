@@ -334,12 +334,14 @@ def prepare_bwrap(bwrap_installpath):
             rel_target = os.path.relpath(installdir, installpath_software)
             bwrap_workdir = os.path.normpath(os.path.join(bwrap_installpath, 'workdir', 'software', rel_target))
             mkdir(bwrap_workdir, parents=True)
+            # bwrap can not mount on a symlink, so mount on where it points to (same for bind mounts below)
+            mount_target = os.path.realpath(installdir)
             bwrap_opts.add((
-                '--overlay-src', installdir,
-                '--overlay', bwrap_installdir, bwrap_workdir, installdir))
+                '--overlay-src', mount_target,
+                '--overlay', bwrap_installdir, bwrap_workdir, mount_target))
         else:
             bwrap_opts.add((
-                '--bind', bwrap_installdir, installdir))
+                '--bind', bwrap_installdir, os.path.realpath(installdir)))
 
     # sort on mount target (last element), so parent directories are mounted before their subdirectories,
     # since mounting a parent directory afterwards would hide the subdirectory mount

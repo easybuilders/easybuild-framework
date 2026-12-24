@@ -163,6 +163,11 @@ class BwrapTest(EnhancedTestCase):
 
         # writable install paths: bind mounts, existing modules are copied to bwrap install path
         write_file(os.path.join(modules, 'all', 'foo', '0.9.lua'), '')
+        # symlinked installation directory: mounted on where it points to (bwrap can not mount on a symlink)
+        foo_target = os.path.join(self.test_prefix, 'elsewhere', 'foo', '1.0')
+        mkdir(foo_target, parents=True)
+        mkdir(os.path.join(software, 'foo'), parents=True)
+        symlink(foo_target, os.path.join(software, 'foo', '1.0'))
         installations = [
             {'install_subdir': 'foo/1.0', 'module_file': 'all/foo/1.0.lua', 'module_symlinks': ['tools/foo/1.0.lua']},
             {'install_subdir': 'bar/2.0', 'module_file': 'all/bar/2.0.lua', 'module_symlinks': []},
@@ -177,9 +182,9 @@ class BwrapTest(EnhancedTestCase):
         self.assertExists(os.path.join(bwrap_installpath, 'success', 'baz', '1.0'))
         expected = [
             'bwrap', '--dev-bind', '/', '/',
+            '--bind', os.path.join(bwrap_software, 'foo', '1.0'), os.path.realpath(foo_target),
             '--bind', bwrap_modules, modules,
             '--bind', os.path.join(bwrap_software, 'bar', '2.0'), os.path.join(software, 'bar', '2.0'),
-            '--bind', os.path.join(bwrap_software, 'foo', '1.0'), os.path.join(software, 'foo', '1.0'),
         ]
         self.assertEqual(get_bwrap_info('bwrap_cmd'), expected)
         self.assertEqual(os.environ['EB_BWRAP_CMD'], ' '.join(expected))
