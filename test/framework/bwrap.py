@@ -570,9 +570,22 @@ class BwrapTest(EnhancedTestCase):
                 raise EasyBuildError("No space left on device")
             orig_copy_file(path, target_path, **kwargs)
 
-        orig_copy_file = bwrap.copy_file
-        with mock.patch.object(bwrap, 'copy_file', side_effect=fake_copy_file):
+        # lock is only released after cleanup, so another deploy can not stage files that are then removed
+        copies = [os.path.join(self.modules, 'all', 'bar', '.2.0.lua.eb-bwrap-new~'),
+                  os.path.join(self.software, 'bar', '.2.0.eb-bwrap-new')]
+        copies_when_unlocked = []
+
+        def fake_remove_lock(name):
+            if name.endswith('_bar_2.0'):
+                copies_when_unlocked.extend(x for x in copies if os.path.exists(x))
+            orig_remove_lock(name)
+
+        orig_copy_file, orig_remove_lock = bwrap.copy_file, bwrap.remove_lock
+        with mock.patch.object(bwrap, 'copy_file', side_effect=fake_copy_file), \
+                mock.patch.object(bwrap, 'remove_lock', side_effect=fake_remove_lock) as remove_lock:
             self.assert_deploy_fails(r"No space left on device\n.*" + overview_foo)
+        self.assertEqual(remove_lock.call_count, 2)
+        self.assertEqual(copies_when_unlocked, [])
         self.assertEqual(os.listdir(os.path.join(self.modules, 'all', 'bar')), [])
         self.assertEqual(os.listdir(os.path.join(self.software, 'bar')), ['2.0'])
         self.deploy()

@@ -818,8 +818,6 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
                 lock_name = None
 
     except (EasyBuildError, KeyboardInterrupt) as err:
-        if lock_name:
-            remove_lock(lock_name)
         overview = det_deploy_overview(bwrap_installpath, installations, deployed_subdirs, deployed_mods)
 
         # when interrupted (Ctrl-C), stop right away (no cleanup of copies), and keep it an interruption
@@ -845,6 +843,10 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
                 print_warning(f"Failed to remove {new_mod_path}: {err2}", log=_log)
 
         raise EasyBuildError(f"{err.msg}\n{overview}") from err
+    finally:
+        # only release lock after cleanup, so another deploy can not stage files that are then removed here
+        if lock_name:
+            remove_lock(lock_name)
 
     # rename bwrap_info.json, so the same installations are not deployed twice
     rename_path(info['bwrap_infopath'], info['bwrap_infopath'] + '.deployed')
