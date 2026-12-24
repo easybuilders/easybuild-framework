@@ -371,8 +371,12 @@ class BwrapTest(EnhancedTestCase):
         self.assert_deploy_fails(error_pattern)
         init_config()
 
-        # structure of bwrap_info.json must be as expected
+        # bwrap_info.json must be valid JSON
         bwrap_info = json.loads(read_file(self.bwrap_infopath))
+        write_file(self.bwrap_infopath, '{')
+        self.assert_deploy_fails(r"Failed to read .*/bwrap_info.json: Expecting property name")
+
+        # structure of bwrap_info.json must be as expected
         bwrap_info['installations'][0]['module_symlinks'] = 'tools/foo/1.0.lua'
         write_file(self.bwrap_infopath, json.dumps(bwrap_info))
         error_pattern = r"Unexpected structure of .*:\n\* installations\[0\]: 'module_symlinks' should be a list$"
