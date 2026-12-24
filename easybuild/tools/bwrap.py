@@ -40,8 +40,8 @@ from easybuild.framework.easyconfig.easyconfig import ActiveMNS
 from easybuild.tools.build_log import EasyBuildError, dry_run_msg, print_msg, print_warning
 from easybuild.tools.config import BWRAP_DEPLOY_METHODS, BWRAP_DEPLOY_RSYNC, BWRAP_DEPLOY_SWAP, IGNORE
 from easybuild.tools.config import build_option, install_path, ConfigurationVariables
-from easybuild.tools.filetools import adjust_permissions, copy_dir, copy_file, mkdir, remove_dir, remove_file
-from easybuild.tools.filetools import rename_path, symlink, which, write_file
+from easybuild.tools.filetools import adjust_permissions, check_lock, copy_dir, copy_file, create_lock, mkdir
+from easybuild.tools.filetools import remove_dir, remove_file, remove_lock, rename_path, symlink, which, write_file
 from easybuild.tools.module_generator import module_generator_class
 from easybuild.tools.run import RunShellCmdError, run_shell_cmd
 from easybuild.tools.utilities import trace_msg
@@ -761,6 +761,9 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
     copying_installdir = None
     # copies of module files that are not put in place yet
     staged_mod_paths = []
+    # lock for installation that is being deployed (same as for building it, so that is not done at the same time)
+    lock_name = None
+    use_locks = not (build_option('ignore_locks') or build_option('extended_dry_run'))
     try:
         # deploy installations one by one, in dependency order (so modules never load modules of dependencies
         # that are not there yet), so only one extra copy of an installation is needed at a time:
@@ -774,6 +777,13 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
             # rather than replacing the symlink
             installdir = os.path.realpath(os.path.join(info['installpath_software'], subdir))
             print_msg(f"deploying {subdir}{dry_run_txt}", log=_log)
+            if use_locks:
+                # lock name is based on configured install path (not on real path), as for building
+                name = os.path.join(install_path(typ='software'), subdir).replace('/', '_')
+                check_lock(name)
+                create_lock(name)
+                # only remove lock if it was created here (not if it exists already)
+                lock_name = name
             trace_msg(f"copying installation {subdir} next to {installdir}")
             copying_installdir = installdir
             bwrap_installdir = os.path.join(info['bwrap_installpath_software'], subdir)
@@ -801,8 +811,13 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
             # only clean up once installation and module files are in place (removing can take a while);
             # if deploying is interrupted before that, leftovers are cleaned up when deploying again
             remove_superseded(superseded)
+            if lock_name:
+                remove_lock(lock_name)
+                lock_name = None
 
     except (EasyBuildError, KeyboardInterrupt) as err:
+        if lock_name:
+            remove_lock(lock_name)
         overview = det_deploy_overview(bwrap_installpath, installations, deployed_subdirs, deployed_mods)
 
         # when interrupted (Ctrl-C), stop right away (no cleanup of copies), and keep it an interruption

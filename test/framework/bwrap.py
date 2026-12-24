@@ -42,7 +42,9 @@ from easybuild.tools.build_log import EasyBuildError
 import easybuild.tools.bwrap as bwrap
 from easybuild.tools.bwrap import check_bwrap_config, check_bwrap_jobs, deploy_bwrap, det_installations, get_bwrap_info
 from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, set_bwrap_info, update_bwrap_info
-from easybuild.tools.filetools import adjust_permissions, mkdir, read_file, remove_dir, symlink, write_file
+from easybuild.tools.config import install_path
+from easybuild.tools.filetools import adjust_permissions, det_lock_path, mkdir, read_file, remove_dir, symlink
+from easybuild.tools.filetools import write_file
 from easybuild.tools.modules import Lmod
 from easybuild.tools.robot import resolve_dependencies
 
@@ -516,6 +518,18 @@ class BwrapTest(EnhancedTestCase):
         self.assertRegex(stderr, r"WARNING: Deploying installations from .* " + overview_foo)
         self.deploy()
         self.check_deployed()
+
+        # installations are locked while deploying them, with same lock as for building them:
+        # existing lock for bar/2.0 stops deploying it, lock for foo/1.0 is removed again
+        self.setup_deploy()
+        bar_lock = det_lock_path(os.path.join(install_path(typ='software'), 'bar', '2.0').replace('/', '_'))
+        mkdir(bar_lock, parents=True)
+        self.assert_deploy_fails(r"Lock .*_bar_2.0.lock already exists, aborting!\n.*" + overview_foo)
+        self.assertEqual(os.listdir(os.path.dirname(bar_lock)), [os.path.basename(bar_lock)])
+        remove_dir(bar_lock)
+        self.deploy()
+        self.check_deployed()
+        self.assertEqual(os.listdir(os.path.dirname(bar_lock)), [])
 
         # if copying bar/2.0 fails, the (partial) copy is removed, and old bar/2.0 is left untouched
         self.setup_deploy()
