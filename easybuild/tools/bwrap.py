@@ -276,6 +276,12 @@ def prepare_bwrap(bwrap_installpath):
 
     :param bwrap_installpath: bwrap install path
     """
+    # installations of earlier run must be deployed (or discarded) first, so they never get lost
+    # (also not when that run is still running, e.g. in jobs)
+    bwrap_infopath = os.path.join(bwrap_installpath, BWRAP_INFO_JSON)
+    if os.path.exists(bwrap_infopath):
+        raise EasyBuildError(f"Installations of an earlier --bwrap run in {bwrap_installpath} are not deployed yet: "
+                             f"deploy them with --bwrap-deploy, or remove {bwrap_infopath} to discard them")
 
     set_bwrap_info('bwrap_installpath', bwrap_installpath)
 
@@ -383,10 +389,9 @@ def prepare_bwrap(bwrap_installpath):
     _log.info(f'Info needed for bwrap: {_bwrap_info}')
 
     # write json file with bwrap install info into bwrap installpath
-    bwrap_infopath = os.path.join(bwrap_installpath, BWRAP_INFO_JSON)
     # same check as when reading it, so what is written can always be read
     check_bwrap_info_structure(_bwrap_info, 'bwrap info')
-    write_file(bwrap_infopath, json.dumps(_bwrap_info, indent=2, sort_keys=True), backup=True)
+    write_file(bwrap_infopath, json.dumps(_bwrap_info, indent=2, sort_keys=True))
 
     print_msg('Building/installing in bwrap namespace')
     trace_msg(f'bwrap command (to prefix eb command): {bwrap_cmd_str}')

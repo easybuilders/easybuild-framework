@@ -202,6 +202,15 @@ class BwrapTest(EnhancedTestCase):
         self.assertRaisesRegex(EasyBuildError, error_pattern, prepare_bwrap, bwrap_installpath)
         remove_dir(bwrap_lock)
 
+        # bwrap_info.json of earlier run that is not deployed yet is never replaced (also not with same installations)
+        bwrap_infopath = os.path.join(bwrap_installpath, 'bwrap_info.json')
+        bwrap_info_txt = read_file(bwrap_infopath)
+        error_pattern = (r"Installations of an earlier --bwrap run in .*/bwrap are not deployed yet: deploy them with "
+                         r"--bwrap-deploy, or remove .*/bwrap/bwrap_info.json to discard them$")
+        self.assertRaisesRegex(EasyBuildError, error_pattern, prepare_bwrap, bwrap_installpath)
+        self.assertEqual(read_file(bwrap_infopath), bwrap_info_txt)
+        os.remove(bwrap_infopath)
+
         # bwrap info is checked before writing it, with same check as when reading it
         set_bwrap_info('installations', [{'install_subdir': 'foo/1.0', 'module_file': 'all/foo/1.0.lua'}])
         error_pattern = r"Unexpected structure of bwrap info:\n\* installations\[0\]: missing 'module_symlinks'$"
