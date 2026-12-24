@@ -388,12 +388,12 @@ def read_bwrap_info_file(bwrap_installpath):
     :return: dict with contents of bwrap_info.json file
     """
     bwrap_infopath = os.path.join(bwrap_installpath, BWRAP_INFO_JSON)
-    if not os.path.exists(bwrap_infopath):
-        raise EasyBuildError(f"No {BWRAP_INFO_JSON} found in {bwrap_installpath}, "
-                             "make sure EasyBuild was run with --bwrap and this bwrap install path")
     try:
         with open(bwrap_infopath) as fh:
             bwrap_info = json.load(fh)
+    except FileNotFoundError as err:
+        raise EasyBuildError(f"No {BWRAP_INFO_JSON} found in {bwrap_installpath}, "
+                             "make sure EasyBuild was run with --bwrap and this bwrap install path") from err
     except (OSError, ValueError) as err:
         raise EasyBuildError(f"Failed to read {bwrap_infopath}: {err}") from err
 
