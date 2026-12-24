@@ -549,6 +549,13 @@ class BwrapTest(EnhancedTestCase):
         self.deploy()
         self.check_deployed()
 
+        # bwrap install path is locked while deploying (same lock as for --bwrap), so it can not be changed meanwhile
+        self.setup_deploy()
+        bwrap_lock = os.path.join(os.path.realpath(self.bwrap_installpath), '.locks', 'bwrap_installpath.lock')
+        mkdir(bwrap_lock, parents=True)
+        self.assert_deploy_fails(r"Lock .*/bwrap/.locks/bwrap_installpath.lock already exists, aborting!$")
+        self.assertEqual(os.listdir(self.foo_installdir), ['old.txt'])
+
         # installations are locked while deploying them, with same lock as for building them:
         # existing lock for bar/2.0 stops deploying it, lock for foo/1.0 is removed again
         self.setup_deploy()
@@ -559,17 +566,8 @@ class BwrapTest(EnhancedTestCase):
         remove_dir(bar_lock)
         self.deploy()
         self.check_deployed()
+        # all locks are removed again
         self.assertEqual(os.listdir(os.path.dirname(bar_lock)), [])
-
-        # bwrap install path is locked too (same lock as for --bwrap), so it can not be changed while deploying
-        self.setup_deploy()
-        bwrap_lock = os.path.join(os.path.realpath(self.bwrap_installpath), '.locks', 'bwrap_installpath.lock')
-        mkdir(bwrap_lock, parents=True)
-        self.assert_deploy_fails(r"Lock .*/bwrap/.locks/bwrap_installpath.lock already exists, aborting!$")
-        self.assertEqual(os.listdir(self.foo_installdir), ['old.txt'])
-        remove_dir(bwrap_lock)
-        self.deploy()
-        self.check_deployed()
         self.assertEqual(os.listdir(os.path.dirname(bwrap_lock)), [])
 
         # if copying bar/2.0 fails, the (partial) copy is removed, and old bar/2.0 is left untouched
@@ -599,22 +597,19 @@ class BwrapTest(EnhancedTestCase):
             orig_copy_file(path, target_path, **kwargs)
 
         # lock is only released after cleanup, so another deploy can not stage files that are then removed
-        copies = [os.path.join(self.modules, 'all', 'bar', '.2.0.lua.eb-bwrap-new~'),
-                  os.path.join(self.software, 'bar', '.2.0.eb-bwrap-new')]
-        copies_when_unlocked = []
+        bar_dirs_when_unlocked = []
 
         def fake_remove_lock(name):
             if name.endswith('_bar_2.0'):
-                copies_when_unlocked.append([x for x in copies if os.path.exists(x)])
+                bar_dirs_when_unlocked.append([os.listdir(os.path.join(self.modules, 'all', 'bar')),
+                                               os.listdir(os.path.join(self.software, 'bar'))])
             orig_remove_lock(name)
 
         orig_copy_file, orig_remove_lock = bwrap.copy_file, bwrap.remove_lock
         with mock.patch.object(bwrap, 'copy_file', side_effect=fake_copy_file), \
                 mock.patch.object(bwrap, 'remove_lock', side_effect=fake_remove_lock):
             self.assert_deploy_fails(r"No space left on device\n.*" + overview_foo)
-        self.assertEqual(copies_when_unlocked, [[]])
-        self.assertEqual(os.listdir(os.path.join(self.modules, 'all', 'bar')), [])
-        self.assertEqual(os.listdir(os.path.join(self.software, 'bar')), ['2.0'])
+        self.assertEqual(bar_dirs_when_unlocked, [[[], ['2.0']]])
         self.deploy()
         self.check_deployed()
 
