@@ -40,7 +40,7 @@ from unittest import TextTestRunner, mock
 from easybuild.framework.easyconfig.tools import parse_easyconfigs
 from easybuild.tools.build_log import EasyBuildError
 import easybuild.tools.bwrap as bwrap
-from easybuild.tools.bwrap import check_bwrap_config, check_bwrap_jobs, deploy_bwrap, det_installations, get_bwrap_info
+from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_installations, get_bwrap_info
 from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, set_bwrap_info, update_bwrap_info
 from easybuild.tools.config import install_path
 from easybuild.tools.filetools import adjust_permissions, det_lock_path, mkdir, read_file, remove_dir, symlink
@@ -235,6 +235,10 @@ class BwrapTest(EnhancedTestCase):
             os.chmod(path, stat.S_IRUSR | stat.S_IXUSR)
         try:
             with self.mocked_stdout_stderr():
+                # not supported with --job, refused before writing bwrap_info.json
+                error_pattern = "--job is not supported with --bwrap for read-only install paths"
+                self.assertRaisesRegex(EasyBuildError, error_pattern, prepare_bwrap, bwrap_installpath, job=True)
+                self.assertNotExists(os.path.join(bwrap_installpath, 'bwrap_info.json'))
                 prepare_bwrap(bwrap_installpath)
         finally:
             for path in read_only_dirs:
@@ -272,16 +276,6 @@ class BwrapTest(EnhancedTestCase):
                 with self.mocked_stdout_stderr():
                     self.assertRaisesRegex(EasyBuildError, "jobs submitted", self.eb_main, [toy_ec] + args,
                                            raise_error=True)
-
-        # warning if overlays are used (for read-only install paths)
-        with mock.patch.dict(bwrap._bwrap_info, {'bwrap_cmd': ['bwrap', '--bind', '/a', '/b']}):
-            with self.mocked_stdout_stderr():
-                check_bwrap_jobs()
-                self.assertEqual(self.get_stderr(), '')
-        with mock.patch.dict(bwrap._bwrap_info, {'bwrap_cmd': ['bwrap', '--overlay', '/a']}):
-            with self.mocked_stdout_stderr():
-                check_bwrap_jobs()
-                self.assertIn("WARNING: Multiple jobs running at the same time", self.get_stderr())
 
         # jobs would be submitted per easystack entry, so that's not supported
         easystack = os.path.join(self.test_prefix, 'easystack.yml')

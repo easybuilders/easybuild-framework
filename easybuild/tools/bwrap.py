@@ -269,7 +269,7 @@ def lock_bwrap_installpath(func):
 
 
 @lock_bwrap_installpath
-def prepare_bwrap(bwrap_installpath):
+def prepare_bwrap(bwrap_installpath, job=False):
     """
     Prepare for running EasyBuild with bwrap:
     - update _bwrap_info
@@ -277,6 +277,7 @@ def prepare_bwrap(bwrap_installpath):
     - set environment variable $EB_BWRAP_CMD
 
     :param bwrap_installpath: bwrap install path
+    :param job: whether installations are done in jobs (--job)
     """
     # installations of earlier run must be deployed (or discarded) first, so they never get lost
     # (also not when that run is still running, e.g. in jobs)
@@ -379,6 +380,13 @@ def prepare_bwrap(bwrap_installpath):
             bwrap_opts.add((
                 '--bind', bwrap_installdir, os.path.realpath(installdir)))
 
+    # checked before writing bwrap_info.json, so --bwrap can be run again right away (without --job)
+    if job and any('--overlay' in opts for opts in bwrap_opts):
+        raise EasyBuildError("--job is not supported with --bwrap for read-only install paths (which require "
+                             "overlays): the bwrap install path must be on a local disk for overlays, and jobs "
+                             "running at the same time would all use the same directory as overlay upper layer. "
+                             "Run 'eb --bwrap' without --job in a single job instead.")
+
     # sort on mount target (last element), so parent directories are mounted before their subdirectories,
     # since mounting a parent directory afterwards would hide the subdirectory mount
     for x in sorted(bwrap_opts, key=lambda opts: (opts[-1], opts)):
@@ -406,15 +414,6 @@ def prepare_bwrap(bwrap_installpath):
     # set environment variable $EB_BWRAP_CMD to make it available for the interactive debug shell
     # when rerunning with bwrap
     os.environ['EB_BWRAP_CMD'] = bwrap_cmd_str
-
-
-def check_bwrap_jobs():
-    """Warn if overlays are used with --job (overlays must not share an upper layer)"""
-    if '--overlay' in get_bwrap_info('bwrap_cmd'):
-        print_warning("Multiple jobs running at the same time is not supported with overlays (needed for read-only "
-                      "install paths): they would all use the same directory as overlay upper layer, so installations "
-                      "may end up incomplete or corrupted without any error.\n"
-                      "Running 'eb --bwrap' without --job in a single job avoids this.", log=_log)
 
 
 def read_bwrap_info_file(bwrap_installpath):
