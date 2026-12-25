@@ -475,7 +475,7 @@ def stage_installdir(bwrap_installdir, installdir):
     :param bwrap_installdir: installation directory in bwrap install path
     :param installdir: final installation directory
     :return: list of directories left behind by an earlier deploy that must be removed after replacing
-             the installation directory (see remove_superseded)
+             the installation directory
     """
     new_dir, old_dir = det_deploy_paths(installdir)
 
@@ -514,7 +514,7 @@ def replace_installdir(installdir, method=BWRAP_DEPLOY_SWAP):
 
     :param installdir: final installation directory
     :param method: method to replace the old installation (see BWRAP_DEPLOY_METHODS)
-    :return: list of directories that are no longer needed, to be removed by the caller (see remove_superseded);
+    :return: list of directories that are no longer needed, to be removed by the caller;
              not removed here since that can take a while, and the module files must be put in place first
     """
     new_dir, old_dir = det_deploy_paths(installdir)
@@ -523,19 +523,25 @@ def replace_installdir(installdir, method=BWRAP_DEPLOY_SWAP):
     return swap_installdir(new_dir, installdir, old_dir)
 
 
-def remove_superseded(paths):
+def remove_path(path, reason):
     """
-    Remove directories that are no longer needed after deploying an installation (see replace_installdir);
-    failing to remove them is not fatal (e.g. files on NFS that are still in use)
+    Remove file or directory that is no longer needed while deploying;
+    failing to remove it is not fatal (e.g. files on NFS that are still in use), only a warning is printed
 
-    :param paths: list of directories to remove
+    :param path: file or directory to remove
+    :param reason: why it is removed (for log message)
+    :return: whether it was removed
     """
-    for path in paths:
-        _log.info(f"Removing {path}, no longer needed after deploying")
-        try:
+    _log.info(f"Removing {path}, {reason}")
+    try:
+        if os.path.isdir(path) and not os.path.islink(path):
             remove_dir(path)
-        except EasyBuildError as err:
-            print_warning(f"Failed to remove {path}: {err}", log=_log)
+        else:
+            remove_file(path)
+    except EasyBuildError as err:
+        print_warning(f"Failed to remove {path}: {err}", log=_log)
+        return False
+    return True
 
 
 def swap_installdir(new_dir, installdir, old_dir):
@@ -735,13 +741,10 @@ def cleanup_bwrap_installpath(bwrap_installpath):
     for subdir in [variables['subdir_software'], variables['subdir_modules'], BWRAP_WORKDIR, BWRAP_SUCCESS_DIR]:
         path = os.path.join(bwrap_installpath, subdir)
         if os.path.lexists(path):
-            try:
-                # make directories accessible and writable first: installation directories can be read-only
-                # (--read-only-installdir), and overlayfs creates work directories without any permissions
-                adjust_permissions(path, stat.S_IRWXU, add=True, onlydirs=True, recursive=True)
-                remove_dir(path)
-            except EasyBuildError as err:
-                print_warning(f"Failed to clean up {path}: {err}", log=_log)
+            # make directories accessible and writable first: installation directories can be read-only
+            # (--read-only-installdir), and overlayfs creates work directories without any permissions
+            adjust_permissions(path, stat.S_IRWXU, add=True, onlydirs=True, recursive=True, ignore_errors=True)
+            if not remove_path(path, "cleaning up bwrap install path"):
                 return
     print_msg(f"cleaned up bwrap install path {bwrap_installpath}", log=_log)
 
@@ -830,7 +833,8 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP, clea
 
             # only clean up once installation and module files are in place (removing can take a while);
             # if deploying is interrupted before that, leftovers are cleaned up when deploying again
-            remove_superseded(superseded)
+            for path in superseded:
+                remove_path(path, "no longer needed after deploying")
             if lock_name:
                 remove_lock(lock_name)
                 lock_name = None
@@ -845,20 +849,11 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP, clea
 
         # if copying an installation or its module files failed, remove what was copied (e.g. to free up disk space)
         if staging_installdir:
-            new_dir = det_deploy_paths(staging_installdir)[0]
-            _log.info(f"Removing {new_dir}, since copying it or its module files failed")
-            try:
-                remove_dir(new_dir)
-            except EasyBuildError as err2:
-                print_warning(f"Failed to remove {new_dir}: {err2}", log=_log)
+            remove_path(det_deploy_paths(staging_installdir)[0], "since copying it or its module files failed")
 
         # remove copies of module files that were not put in place
         for new_mod_path in staged_mod_paths:
-            _log.info(f"Removing {new_mod_path}, since deploying failed before putting it in place")
-            try:
-                remove_file(new_mod_path)
-            except EasyBuildError as err2:
-                print_warning(f"Failed to remove {new_mod_path}: {err2}", log=_log)
+            remove_path(new_mod_path, "since deploying failed before putting it in place")
 
         raise EasyBuildError(f"{err.msg}\n{overview}") from err
     finally:
