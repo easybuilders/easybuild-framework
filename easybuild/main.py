@@ -777,7 +777,7 @@ def main(args=None, logfile=None, do_build=None, testing=False, modtool=None, pr
         if os.getenv('EB_BWRAP_CMD'):
             raise EasyBuildError("--bwrap-deploy can not be used in a bwrap namespace ($EB_BWRAP_CMD is set)")
         deploy_bwrap(options.bwrap_installpath, logfile=logfile, method=options.bwrap_deploy_method,
-                     cleanup=options.cleanup_bwrap_installpath)
+                     cleanup=options.cleanup_bwrap_installpath, successful_only=options.bwrap_deploy == 'successful')
 
     elif options.create_index:
         print_msg("Creating index for %s..." % options.create_index, prefix=False)

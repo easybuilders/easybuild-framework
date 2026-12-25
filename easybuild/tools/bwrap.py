@@ -633,14 +633,15 @@ def stage_module_file(bwrap_mod_path, new_path):
         copy_file(bwrap_mod_path, new_path)
 
 
-def check_bwrap_deploy(bwrap_installpath, method):
+def check_bwrap_deploy(bwrap_installpath, method, successful_only=False):
     """
-    Check whether installations of last EasyBuild run with --bwrap in specified bwrap install path can be deployed:
+    Check whether installations done with --bwrap in specified bwrap install path can be deployed:
     the bwrap_info.json file must be valid, the installations must have been built for the install paths EasyBuild
-    is configured with, and all of them must have been completed successfully
+    is configured with, and all of them must have been completed successfully (unless successful_only is set)
 
     :param bwrap_installpath: bwrap install path
     :param method: method to replace old installation directories (see BWRAP_DEPLOY_METHODS)
+    :param successful_only: only deploy installations that were completed successfully (others are skipped)
     :return: dict with info required for deploying: path to bwrap_info.json ('bwrap_infopath'),
              (bwrap) software and modules install paths ('installpath_software', 'installpath_modules',
              'bwrap_installpath_software', 'bwrap_installpath_modules'), and installations to deploy
@@ -679,20 +680,29 @@ def check_bwrap_deploy(bwrap_installpath, method):
 
     bwrap_installpath_software = bwrap_info['bwrap_installpath_software']
     bwrap_installpath_modules = bwrap_info['bwrap_installpath_modules']
-    problems = []
+    problems, skipped = [], []
     for subdir, _ in installations:
         bwrap_installdir = os.path.join(bwrap_installpath_software, subdir)
         # installations are marked as successful by EasyBuild in the bwrap namespace (see mark_bwrap_success)
         if not os.path.exists(det_success_marker(bwrap_installpath, subdir)):
-            problems.append(f"* {subdir}: installation not completed successfully "
-                            f"(not marked as successful in {os.path.join(bwrap_installpath, BWRAP_SUCCESS_DIR)})")
+            if successful_only:
+                skipped.append(subdir)
+            else:
+                problems.append(f"* {subdir}: installation not completed successfully "
+                                f"(not marked as successful in {os.path.join(bwrap_installpath, BWRAP_SUCCESS_DIR)})")
         elif not os.path.isdir(bwrap_installdir):
             problems.append(f"* {subdir}: installation directory {bwrap_installdir} not found")
-    for relpath in all_mod_relpaths:
+    installations = [x for x in installations if x[0] not in skipped]
+    for relpath in [relpath for _, mod_relpaths in installations for relpath in mod_relpaths]:
         if not os.path.lexists(os.path.join(bwrap_installpath_modules, relpath)):
             problems.append(f"* {relpath}: module file not found in {bwrap_installpath_modules}")
     if problems:
         raise EasyBuildError("Not deploying installations from %s:\n%s", bwrap_installpath, '\n'.join(problems))
+    if skipped:
+        if not installations:
+            raise EasyBuildError(f"None of the installations in {bwrap_installpath} were completed successfully")
+        print_warning("Not deploying installations that were not completed successfully (they are discarded):\n"
+                      + '\n'.join(f"* {x}" for x in skipped), log=_log)
 
     return {
         'bwrap_infopath': bwrap_infopath,
@@ -753,17 +763,18 @@ def cleanup_bwrap_installpath(bwrap_installpath):
 
 
 @lock_bwrap_installpath
-def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP, cleanup=True):
+def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP, cleanup=True, successful_only=False):
     """
-    Deploy installations of last EasyBuild run with --bwrap in specified bwrap install path to their final location;
-    only done if all installations were completed successfully (see check_bwrap_deploy)
+    Deploy installations done with --bwrap in specified bwrap install path to their final location;
+    only done if all installations were completed successfully, unless successful_only is set (see check_bwrap_deploy)
 
     :param bwrap_installpath: bwrap install path
     :param logfile: log file to copy to bwrap install path after deploying (temporary log file is removed afterwards)
     :param method: method to replace old installation directories (see BWRAP_DEPLOY_METHODS)
     :param cleanup: clean up bwrap install path after deploying (see cleanup_bwrap_installpath)
+    :param successful_only: only deploy installations that were completed successfully (see check_bwrap_deploy)
     """
-    info = check_bwrap_deploy(bwrap_installpath, method)
+    info = check_bwrap_deploy(bwrap_installpath, method, successful_only=successful_only)
     installations = info['installations']
 
     dry_run_txt = ' [DRY RUN]' if build_option('dry_run') or build_option('extended_dry_run') else ''

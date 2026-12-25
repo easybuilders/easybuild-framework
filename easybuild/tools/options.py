@@ -289,12 +289,14 @@ class EasyBuildOptions(GeneralOption):
         opts = OrderedDict({
             'bwrap': ("Build/install in bubblewrap namespace, enabling installation to a temporary location before "
                       "moving to the final destination", None, 'store_true', False),
-            'bwrap-deploy': ("Deploy installations of the last EasyBuild run with --bwrap in --bwrap-installpath "
-                             "to their final location (only if all of them were completed successfully)",
-                             None, 'store_true', False),
+            'bwrap-deploy': ("Deploy installations done with --bwrap in --bwrap-installpath "
+                             "to their final location: 'all' (only if all of them were completed successfully), "
+                             "or 'successful' (only those that were completed successfully, the others are "
+                             "discarded)", 'choice', 'store_or_False', 'all', ['all', 'successful']),
             'bwrap-deploy-method': ("Method to replace existing installations with --bwrap-deploy: 'swap' renames "
-                                    "the installation directories (only unavailable very briefly), 'rsync' replaces "
-                                    "files one by one (no rename of the installation directory needed)",
+                                    "the installation directories (only unavailable very briefly), "
+                                    "'rsync' updates the installation directory in place: "
+                                    "files are replaced atomically, but one by one",
                                     'choice', 'store', BWRAP_DEPLOY_SWAP, BWRAP_DEPLOY_METHODS),
             'cleanup-bwrap-installpath': ("Clean up --bwrap-installpath after deploying installations successfully "
                                           "with --bwrap-deploy (deploy log files are kept)",

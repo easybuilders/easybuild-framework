@@ -440,6 +440,20 @@ class BwrapTest(EnhancedTestCase):
                 self.assertEqual(os.readlink(self.foo_installdir), target)
                 self.assertEqual(os.listdir(os.path.dirname(target)), ['1.0'])
 
+    def test_deploy_bwrap_successful_only(self):
+        """Test deploy_bwrap with only the installations that were completed successfully."""
+        self.setup_deploy()
+        os.remove(os.path.join(self.bwrap_installpath, 'success', 'bar', '2.0'))
+        args = ['--experimental', '--bwrap-deploy=successful', f'--bwrap-installpath={self.bwrap_installpath}']
+        with self.mocked_stdout_stderr():
+            self.eb_main(args, raise_error=True)
+            stderr = self.get_stderr()
+        self.assertIn("WARNING: Not deploying installations that were not completed successfully", stderr)
+        self.assertEqual(read_file(self.foo_module), 'new foo/1.0 module')
+        self.assertEqual(os.listdir(os.path.join(self.software, 'bar', '2.0')), [])
+        self.assertNotExists(os.path.join(self.modules, 'all', 'bar'))
+        self.assertNotExists(self.bwrap_infopath)
+
     def test_deploy_bwrap_failures(self):
         """Test deploy_bwrap when deploying fails: what was deployed is reported, deploying again completes it"""
         overview_none = (r"was not completed:\n"
