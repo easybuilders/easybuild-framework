@@ -125,11 +125,11 @@ def check_bwrap_config(bwrap_installpath):
 
     :param bwrap_installpath: bwrap install path
     """
-    # with --module-only, the installation directory is not (re)installed, so it would be deployed (nearly) empty
-    # when overlays are used; module files can be regenerated in a separate modules install path instead
+    # with --module-only, the installation directory is not (re)installed, while the existing installation is hidden
+    # in the bwrap namespace: the module file would be generated for an empty installation, which would be deployed
     if build_option('module_only'):
         raise EasyBuildError("--module-only is not supported with --bwrap, "
-                             "use a separate modules install path (--installpath-modules) instead")
+                             "use it without --bwrap and with a separate --installpath-modules")
 
     config = {
         'bwrap-installpath': bwrap_installpath,
@@ -346,7 +346,7 @@ def prepare_bwrap(bwrap_installpath, job=False):
         if os.path.exists(marker):
             remove_file(marker)
 
-    # bind mount all software directories
+    # bind mount (or overlay) all software directories
     for subdir in sorted(inst['install_subdir'] for inst in get_bwrap_info('installations')):
         installdir = os.path.join(installpath_software, subdir)
         bwrap_installdir = os.path.join(bwrap_installpath_software, subdir)
@@ -735,10 +735,14 @@ def cleanup_bwrap_installpath(bwrap_installpath):
     for subdir in [variables['subdir_software'], variables['subdir_modules'], BWRAP_WORKDIR, BWRAP_SUCCESS_DIR]:
         path = os.path.join(bwrap_installpath, subdir)
         if os.path.lexists(path):
-            # make directories accessible and writable first: installation directories can be read-only
-            # (--read-only-installdir), and overlayfs creates work directories without any permissions
-            adjust_permissions(path, stat.S_IRWXU, add=True, onlydirs=True, recursive=True)
-            remove_dir(path)
+            try:
+                # make directories accessible and writable first: installation directories can be read-only
+                # (--read-only-installdir), and overlayfs creates work directories without any permissions
+                adjust_permissions(path, stat.S_IRWXU, add=True, onlydirs=True, recursive=True)
+                remove_dir(path)
+            except EasyBuildError as err:
+                print_warning(f"Failed to clean up {path}: {err}", log=_log)
+                return
     print_msg(f"cleaned up bwrap install path {bwrap_installpath}", log=_log)
 
 

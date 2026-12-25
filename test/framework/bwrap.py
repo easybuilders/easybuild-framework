@@ -71,7 +71,7 @@ class BwrapTest(EnhancedTestCase):
 
         # --module-only is not supported
         init_config(build_options={'module_only': True})
-        error_pattern = r"--module-only is not supported with --bwrap, use .* \(--installpath-modules\) instead"
+        error_pattern = r"--module-only is not supported with --bwrap, use it without --bwrap"
         self.assertRaisesRegex(EasyBuildError, error_pattern, check_bwrap_config, '/tmp/bwrap')
         self.assertEqual(bwrap._bwrap_config, {})
 
