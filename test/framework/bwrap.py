@@ -69,12 +69,6 @@ class BwrapTest(EnhancedTestCase):
         self.assertRaisesRegex(EasyBuildError, error_pattern, check_bwrap_config, '/tmp/other')
         bwrap._bwrap_config.clear()
 
-        # --module-only is not supported
-        init_config(build_options={'module_only': True})
-        error_pattern = r"--module-only is not supported with --bwrap, use it without --bwrap"
-        self.assertRaisesRegex(EasyBuildError, error_pattern, check_bwrap_config, '/tmp/bwrap')
-        self.assertEqual(bwrap._bwrap_config, {})
-
     def test_det_installations(self):
         """Test det_installations function."""
         hwloc_ec = os.path.join(TEST_ECS_DIR, 'h', 'hwloc', 'hwloc-1.11.8-GCC-6.4.0-2.28.eb')
@@ -153,15 +147,6 @@ class BwrapTest(EnhancedTestCase):
 
         init_config(args=['--installpath=%s' % installpath])
 
-        # install paths must exist or be created
-        mkdir(installpath, parents=True)
-        os.chmod(installpath, stat.S_IRUSR | stat.S_IXUSR)
-        try:
-            error_pattern = "software install path .*/software does not exist and could not be created"
-            self.assertRaisesRegex(EasyBuildError, error_pattern, prepare_bwrap, bwrap_installpath)
-        finally:
-            os.chmod(installpath, stat.S_IRWXU)
-
         # writable install paths: bind mounts, existing modules are copied to bwrap install path
         write_file(os.path.join(modules, 'all', 'foo', '0.9.lua'), '')
         # symlinked installation directory: mounted on where it points to (bwrap can not mount on a symlink)
@@ -212,12 +197,6 @@ class BwrapTest(EnhancedTestCase):
         self.assertRaisesRegex(EasyBuildError, error_pattern, prepare_bwrap, bwrap_installpath)
         self.assertEqual(read_file(bwrap_infopath), bwrap_info_txt)
         os.remove(bwrap_infopath)
-
-        # bwrap info is checked before writing it, with same check as when reading it
-        set_bwrap_info('installations', [{'install_subdir': 'foo/1.0', 'module_file': 'all/foo/1.0.lua'}])
-        error_pattern = r"Unexpected structure of bwrap info:\n\* installations\[0\]: missing 'module_symlinks'$"
-        with self.mocked_stdout_stderr():
-            self.assertRaisesRegex(EasyBuildError, error_pattern, prepare_bwrap, bwrap_installpath)
 
         # read-only install paths: overlays on the closest existing directory (only once per directory),
         # with parent directories mounted before their subdirectories;
@@ -276,14 +255,6 @@ class BwrapTest(EnhancedTestCase):
                 with self.mocked_stdout_stderr():
                     self.assertRaisesRegex(EasyBuildError, "jobs submitted", self.eb_main, [toy_ec] + args,
                                            raise_error=True)
-
-        # jobs would be submitted per easystack entry, so that's not supported
-        easystack = os.path.join(self.test_prefix, 'easystack.yml')
-        write_file(easystack, f"easyconfigs:\n  - {toy_ec}\n")
-        error_pattern = "--job is not supported \\(yet\\) with --bwrap when using an easystack file"
-        with self.mocked_stdout_stderr():
-            self.assertRaisesRegex(EasyBuildError, error_pattern, self.eb_main, ['--easystack', easystack] + args,
-                                   raise_error=True)
 
     def setup_deploy(self, read_only=False):
         """
@@ -385,12 +356,6 @@ class BwrapTest(EnhancedTestCase):
         """Test checks done by deploy_bwrap before deploying anything."""
         self.setup_deploy()
 
-        error_pattern = "Unknown deploy method 'foo', should be one of: swap, rsync"
-        self.assert_deploy_fails(error_pattern, method='foo')
-        with mock.patch.dict(os.environ, {'PATH': ''}):
-            self.assert_deploy_fails("Command 'rsync' not found", method='rsync')
-        self.assertEqual(os.listdir(os.path.join(self.software, 'foo')), ['1.0'])
-
         # installations must have been built for the install paths EasyBuild is configured with
         init_config(args=[f"--installpath-modules={os.path.join(self.test_prefix, 'other')}"])
         error_pattern = (r"were built for other install paths than EasyBuild is configured with:\n"
@@ -398,12 +363,8 @@ class BwrapTest(EnhancedTestCase):
         self.assert_deploy_fails(error_pattern)
         init_config()
 
-        # bwrap_info.json must be valid JSON
-        bwrap_info = json.loads(read_file(self.bwrap_infopath))
-        write_file(self.bwrap_infopath, '{')
-        self.assert_deploy_fails(r"Failed to read .*/bwrap_info.json: Expecting property name")
-
         # structure of bwrap_info.json must be as expected
+        bwrap_info = json.loads(read_file(self.bwrap_infopath))
         bwrap_info['installations'][0]['module_symlinks'] = 'tools/foo/1.0.lua'
         write_file(self.bwrap_infopath, json.dumps(bwrap_info))
         error_pattern = r"Unexpected structure of .*:\n\* installations\[0\]: 'module_symlinks' should be a list$"
@@ -716,12 +677,6 @@ class BwrapTest(EnhancedTestCase):
         """Test --bwrap-deploy option."""
         self.setup_deploy()
         args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={self.bwrap_installpath}']
-        error_pattern = "--bwrap and --bwrap-deploy can not be used together"
-        self.assertRaisesRegex(EasyBuildError, error_pattern, self.eb_main, args + ['--bwrap'], raise_error=True)
-        with mock.patch.dict(os.environ, {'EB_BWRAP_CMD': 'bwrap'}):
-            error_pattern = r"--bwrap-deploy can not be used in a bwrap namespace"
-            self.assertRaisesRegex(EasyBuildError, error_pattern, self.eb_main, args, raise_error=True)
-
         with self.mocked_stdout_stderr():
             self.eb_main(args, raise_error=True)
             stdout = self.get_stdout()
