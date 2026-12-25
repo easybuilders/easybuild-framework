@@ -743,7 +743,10 @@ def cleanup_bwrap_installpath(bwrap_installpath):
         if os.path.lexists(path):
             # make directories accessible and writable first: installation directories can be read-only
             # (--read-only-installdir), and overlayfs creates work directories without any permissions
-            adjust_permissions(path, stat.S_IRWXU, add=True, onlydirs=True, recursive=True, ignore_errors=True)
+            try:
+                adjust_permissions(path, stat.S_IRWXU, add=True, onlydirs=True, recursive=True)
+            except EasyBuildError as err:
+                _log.info(f"Failed to make {path} accessible before removing it: {err}")
             if not remove_path(path, "cleaning up bwrap install path"):
                 return
     print_msg(f"cleaned up bwrap install path {bwrap_installpath}", log=_log)

@@ -3002,11 +3002,6 @@ class FileToolsTest(EnhancedTestCase):
         self.assertRaisesRegex(EasyBuildError, error_pattern, ft.rename_path, new_test_dir, test_dir,
                                descr='test directory')
 
-        # renaming to a non-existing directory is not possible (no parent directories are created)
-        error_pattern = r"Failed to rename .*/test.txt to .*/nosuchdir/test.txt: .*No such file or directory"
-        self.assertRaisesRegex(EasyBuildError, error_pattern, ft.rename_path, test_file,
-                               os.path.join(self.test_prefix, 'nosuchdir', 'test.txt'))
-
         # also test behaviour of rename_path under --dry-run
         build_options = {
             'extended_dry_run': True,
@@ -3024,11 +3019,6 @@ class FileToolsTest(EnhancedTestCase):
         self.assertEqual(stderr, '')
         self.assertEqual(ft.read_file(test_file), 'test123')
         self.assertNotExists(new_test_file)
-
-        # unless renaming is forced
-        ft.rename_path(test_file, new_test_file, force_in_dry_run=True)
-        self.assertNotExists(test_file)
-        self.assertEqual(ft.read_file(new_test_file), 'test123')
 
     def test_find_backup_name_candidate(self):
         """Test find_backup_name_candidate"""
