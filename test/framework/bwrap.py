@@ -383,7 +383,7 @@ class BwrapTest(EnhancedTestCase):
         # files not created by --bwrap are kept
         write_file(os.path.join(self.bwrap_installpath, 'other.txt'), 'other')
 
-        self.assertEqual(self.deploy(cleanup=True), '')
+        self.assertEqual(self.deploy(), '')
         self.check_deployed()
         self.assertEqual(sorted(os.listdir(self.bwrap_installpath)), ['.locks', 'other.txt'])
 
@@ -472,7 +472,7 @@ class BwrapTest(EnhancedTestCase):
 
                 removed.clear()
                 with mock.patch.object(bwrap, 'remove_dir', side_effect=fake_remove_dir):
-                    stderr = self.deploy(method=method)
+                    stderr = self.deploy(method=method, cleanup=False)
                 self.assertEqual(stderr, '')
                 self.check_deployed()
                 # old installation (swap) or copy (rsync) is only removed once the module files are in place
@@ -481,7 +481,7 @@ class BwrapTest(EnhancedTestCase):
                 self.assertIn((superseded, 'new foo/1.0 module'), removed)
                 # rsync replaces files one by one, so the installation directory is not replaced
                 self.assertEqual(os.stat(self.foo_installdir).st_ino == foo_inode, method == 'rsync')
-                # installations are copied, so bwrap installation directories are kept
+                # installations are copied, so bwrap installation directories are kept (without cleanup)
                 self.assertExists(os.path.join(self.bwrap_software, 'foo', '1.0', 'new.txt'))
 
         # same installations can not be deployed twice
@@ -687,8 +687,7 @@ class BwrapTest(EnhancedTestCase):
                 write_file(os.path.join(self.software, 'foo', '.1.0.eb-bwrap-new', 'leftover.txt'), 'leftover')
                 state = get_state()
                 args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={self.bwrap_installpath}',
-                        '--extended-dry-run', f'--bwrap-deploy-method={method}', '--trace',
-                        '--cleanup-bwrap-installpath']
+                        '--extended-dry-run', f'--bwrap-deploy-method={method}', '--trace']
                 with self.mocked_stdout_stderr():
                     self.eb_main(args, raise_error=True)
                     stdout = self.get_stdout()
@@ -738,8 +737,7 @@ class BwrapTest(EnhancedTestCase):
     def test_deploy_bwrap_option(self):
         """Test --bwrap-deploy option."""
         self.setup_deploy()
-        args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={self.bwrap_installpath}',
-                '--cleanup-bwrap-installpath']
+        args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={self.bwrap_installpath}']
         error_pattern = "--bwrap and --bwrap-deploy can not be used together"
         self.assertRaisesRegex(EasyBuildError, error_pattern, self.eb_main, args + ['--bwrap'], raise_error=True)
         with mock.patch.dict(os.environ, {'EB_BWRAP_CMD': 'bwrap'}):
@@ -758,7 +756,7 @@ class BwrapTest(EnhancedTestCase):
         self.assertIn("deployed 2 installation(s) with their module files", read_file(log_files[0]))
         self.assertIn(f"== log file: {log_files[0]}", stdout)
 
-        # bwrap install path is cleaned up (--cleanup-bwrap-installpath)
+        # bwrap install path is cleaned up (by default)
         self.assertEqual(sorted(os.listdir(self.bwrap_installpath)), ['.locks', os.path.basename(log_files[0])])
         self.assertIn(f"== cleaned up bwrap install path {self.bwrap_installpath}", stdout)
 

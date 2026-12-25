@@ -298,7 +298,7 @@ class EasyBuildOptions(GeneralOption):
                                     'choice', 'store', BWRAP_DEPLOY_SWAP, BWRAP_DEPLOY_METHODS),
             'cleanup-bwrap-installpath': ("Clean up --bwrap-installpath after deploying installations successfully "
                                           "with --bwrap-deploy (deploy log files are kept)",
-                                          None, 'store_true', False),
+                                          None, 'store_true', True),
             'dry-run': ("Print build overview incl. dependencies (full paths)", None, 'store_true', False),
             'dry-run-short': ("Print build overview incl. dependencies (short paths)", None, 'store_true', False, 'D'),
             'extended-dry-run': ("Print build environment and (expected) build procedure that will be performed",

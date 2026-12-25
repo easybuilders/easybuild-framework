@@ -784,7 +784,7 @@ def cleanup_bwrap_installpath(bwrap_installpath):
 
 
 @lock_bwrap_installpath
-def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP, cleanup=False):
+def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP, cleanup=True):
     """
     Deploy installations of last EasyBuild run with --bwrap in specified bwrap install path to their final location;
     only done if all installations were completed successfully (see check_bwrap_deploy)
