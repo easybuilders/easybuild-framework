@@ -41,8 +41,8 @@ main() {
     check "no leftovers of deploy" test -z "$(find "$software" "$modules" -name '.*.eb-bwrap-*')" \
         || failures=$((failures + 1))
 
-    check "bwrap_info.json renamed after deploy" \
-        compgen -G "/tmp/bwrap-installpath/bwrap_info.json.deployed-*" || failures=$((failures + 1))
+    check "bwrap_info.json removed after deploy" \
+        test ! -e /tmp/bwrap-installpath/bwrap_info.json || failures=$((failures + 1))
     check "deploy log file copied to bwrap install path" \
         compgen -G "/tmp/bwrap-installpath/easybuild-deploy-*.log" || failures=$((failures + 1))
 

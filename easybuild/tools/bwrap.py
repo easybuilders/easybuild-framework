@@ -42,7 +42,8 @@ from easybuild.tools.build_log import EasyBuildError, dry_run_msg, print_msg, pr
 from easybuild.tools.config import BWRAP_DEPLOY_METHODS, BWRAP_DEPLOY_RSYNC, BWRAP_DEPLOY_SWAP, IGNORE
 from easybuild.tools.config import build_option, install_path, ConfigurationVariables
 from easybuild.tools.filetools import adjust_permissions, check_lock, copy_dir, copy_file, create_lock, mkdir
-from easybuild.tools.filetools import remove_dir, remove_file, remove_lock, rename_path, symlink, which, write_file
+from easybuild.tools.filetools import read_file, remove_dir, remove_file, remove_lock, rename_path, symlink, which
+from easybuild.tools.filetools import write_file
 from easybuild.tools.module_generator import module_generator_class
 from easybuild.tools.run import RunShellCmdError, run_shell_cmd
 from easybuild.tools.utilities import trace_msg
@@ -52,6 +53,7 @@ BWRAP_INFO_JSON = 'bwrap_info.json'
 
 # subdirectory of bwrap install path with markers for successful installations (one file per installation subdir)
 BWRAP_SUCCESS_DIR = 'success'
+BWRAP_WORKDIR = 'workdir'
 
 # suffixes for (hidden) paths next to the final location, used while deploying bwrap installations
 BWRAP_DEPLOY_NEW_SUFFIX = '.eb-bwrap-new'
@@ -324,7 +326,7 @@ def prepare_bwrap(bwrap_installpath):
             '--bind', bwrap_installpath_modules, installpath_modules))
     else:
         # if the modules installpath is read-only, use overlayfs
-        bwrap_workdir = os.path.join(bwrap_installpath, 'workdir', 'modules')
+        bwrap_workdir = os.path.join(bwrap_installpath, BWRAP_WORKDIR, 'modules')
         mkdir(bwrap_workdir, parents=True)
         # pre-create the module directories in the upper layer, since directories that only exist
         # in the read-only lower layer are not writable in the overlay (except for the overlay root)
@@ -366,7 +368,7 @@ def prepare_bwrap(bwrap_installpath):
                 bwrap_installdir = os.path.dirname(bwrap_installdir)
             # use a separate workdir per overlay target, so each target is only overlaid once
             rel_target = os.path.relpath(installdir, installpath_software)
-            bwrap_workdir = os.path.normpath(os.path.join(bwrap_installpath, 'workdir', 'software', rel_target))
+            bwrap_workdir = os.path.normpath(os.path.join(bwrap_installpath, BWRAP_WORKDIR, 'software', rel_target))
             mkdir(bwrap_workdir, parents=True)
             # bwrap can not mount on a symlink, so mount on where it points to (same for bind mounts below)
             mount_target = os.path.realpath(installdir)
@@ -763,8 +765,26 @@ def det_deploy_overview(bwrap_installpath, installations, deployed_subdirs, depl
             "Once the cause of the problem is fixed, run EasyBuild with --bwrap-deploy again to complete it")
 
 
+def cleanup_bwrap_installpath(bwrap_installpath):
+    """
+    Clean up bwrap install path after deploying: remove installations, module files, overlay work directories and
+    success markers (deploy log files are kept)
+
+    :param bwrap_installpath: bwrap install path
+    """
+    variables = ConfigurationVariables()
+    for subdir in [variables['subdir_software'], variables['subdir_modules'], BWRAP_WORKDIR, BWRAP_SUCCESS_DIR]:
+        path = os.path.join(bwrap_installpath, subdir)
+        if os.path.lexists(path):
+            # make directories accessible and writable first: installation directories can be read-only
+            # (--read-only-installdir), and overlayfs creates work directories without any permissions
+            adjust_permissions(path, stat.S_IRWXU, add=True, onlydirs=True, recursive=True)
+            remove_dir(path)
+    print_msg(f"cleaned up bwrap install path {bwrap_installpath}", log=_log)
+
+
 @lock_bwrap_installpath
-def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
+def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP, cleanup=False):
     """
     Deploy installations of last EasyBuild run with --bwrap in specified bwrap install path to their final location;
     only done if all installations were completed successfully (see check_bwrap_deploy)
@@ -772,6 +792,7 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
     :param bwrap_installpath: bwrap install path
     :param logfile: log file to copy to bwrap install path after deploying (temporary log file is removed afterwards)
     :param method: method to replace old installation directories (see BWRAP_DEPLOY_METHODS)
+    :param cleanup: clean up bwrap install path after deploying (see cleanup_bwrap_installpath)
     """
     info = check_bwrap_deploy(bwrap_installpath, method)
     installations = info['installations']
@@ -882,12 +903,10 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
         if lock_name:
             remove_lock(lock_name)
 
-    # same timestamp for renamed bwrap_info.json and deploy log file, so they can be matched
-    timestamp = time.strftime('%Y%m%d.%H%M%S')
-
-    # rename bwrap_info.json, so the same installations are not deployed twice
-    # (with timestamp, so bwrap_info.json of earlier deploys is not overwritten)
-    rename_path(info['bwrap_infopath'], f"{info['bwrap_infopath']}.deployed-{timestamp}")
+    # remove bwrap_info.json, so the same installations are not deployed twice
+    # (its contents are kept in the log file)
+    _log.info(f"Contents of {info['bwrap_infopath']}:\n{read_file(info['bwrap_infopath'])}")
+    remove_file(info['bwrap_infopath'])
 
     if build_option('extended_dry_run'):
         print_msg(f"dry run, so {len(installations)} installation(s) with their module files were not deployed",
@@ -896,9 +915,12 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
 
     print_msg(f"deployed {len(installations)} installation(s) with their module files", log=_log)
 
+    if cleanup:
+        cleanup_bwrap_installpath(bwrap_installpath)
+
     if logfile:
         # failing to copy the log file is not fatal, since the installations are already deployed
-        deploy_logfile = os.path.join(bwrap_installpath, f"easybuild-deploy-{timestamp}.log")
+        deploy_logfile = os.path.join(bwrap_installpath, f"easybuild-deploy-{time.strftime('%Y%m%d.%H%M%S')}.log")
         try:
             copy_file(logfile, deploy_logfile)
             print_msg(f"log file: {deploy_logfile}")

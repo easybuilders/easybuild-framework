@@ -371,7 +371,21 @@ class BwrapTest(EnhancedTestCase):
         self.assertEqual(os.readlink(os.path.join(self.modules, 'tools', 'foo', '1.0.lua')), self.foo_module)
         self.assertNotExists(os.path.join(self.modules, 'all', 'baz'))
         self.assertNotExists(self.bwrap_infopath)
-        self.assertEqual(len(glob.glob(self.bwrap_infopath + '.deployed-*')), 1)
+
+    def test_deploy_bwrap_cleanup(self):
+        """Test cleaning up bwrap install path after deploying."""
+        # read-only installation directories (--read-only-installdir)
+        self.setup_deploy(read_only=True)
+        # overlayfs creates work directories without any permissions
+        work_dir = os.path.join(self.bwrap_installpath, 'workdir', 'modules', 'work')
+        mkdir(work_dir, parents=True)
+        os.chmod(work_dir, 0)
+        # files not created by --bwrap are kept
+        write_file(os.path.join(self.bwrap_installpath, 'other.txt'), 'other')
+
+        self.assertEqual(self.deploy(cleanup=True), '')
+        self.check_deployed()
+        self.assertEqual(sorted(os.listdir(self.bwrap_installpath)), ['.locks', 'other.txt'])
 
     def test_deploy_bwrap_checks(self):
         """Test checks done by deploy_bwrap before deploying anything."""
@@ -673,7 +687,8 @@ class BwrapTest(EnhancedTestCase):
                 write_file(os.path.join(self.software, 'foo', '.1.0.eb-bwrap-new', 'leftover.txt'), 'leftover')
                 state = get_state()
                 args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={self.bwrap_installpath}',
-                        '--extended-dry-run', f'--bwrap-deploy-method={method}', '--trace']
+                        '--extended-dry-run', f'--bwrap-deploy-method={method}', '--trace',
+                        '--cleanup-bwrap-installpath']
                 with self.mocked_stdout_stderr():
                     self.eb_main(args, raise_error=True)
                     stdout = self.get_stdout()
@@ -695,7 +710,6 @@ class BwrapTest(EnhancedTestCase):
                     f"{os.path.join(self.modules, 'tools', 'foo', '1.0.lua')}\n"
                     f"renamed new module file {new_symlink} to ",
                     f"created symlink {new_symlink} to {self.foo_module}",
-                    f"renamed {self.bwrap_infopath} to {self.bwrap_infopath}.deployed-",
                     "dry run, so 2 installation(s) with their module files were not deployed",
                 ]
                 if method == 'swap':
@@ -724,7 +738,8 @@ class BwrapTest(EnhancedTestCase):
     def test_deploy_bwrap_option(self):
         """Test --bwrap-deploy option."""
         self.setup_deploy()
-        args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={self.bwrap_installpath}']
+        args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={self.bwrap_installpath}',
+                '--cleanup-bwrap-installpath']
         error_pattern = "--bwrap and --bwrap-deploy can not be used together"
         self.assertRaisesRegex(EasyBuildError, error_pattern, self.eb_main, args + ['--bwrap'], raise_error=True)
         with mock.patch.dict(os.environ, {'EB_BWRAP_CMD': 'bwrap'}):
@@ -742,9 +757,10 @@ class BwrapTest(EnhancedTestCase):
         self.assertEqual(len(log_files), 1)
         self.assertIn("deployed 2 installation(s) with their module files", read_file(log_files[0]))
         self.assertIn(f"== log file: {log_files[0]}", stdout)
-        # renamed bwrap_info.json has same timestamp as log file
-        timestamp = os.path.basename(log_files[0])[len('easybuild-deploy-'):-len('.log')]
-        self.assertExists(f"{self.bwrap_infopath}.deployed-{timestamp}")
+
+        # bwrap install path is cleaned up (--cleanup-bwrap-installpath)
+        self.assertEqual(sorted(os.listdir(self.bwrap_installpath)), ['.locks', os.path.basename(log_files[0])])
+        self.assertIn(f"== cleaned up bwrap install path {self.bwrap_installpath}", stdout)
 
 
 def suite(loader=None):
