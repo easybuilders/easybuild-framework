@@ -371,7 +371,7 @@ class BwrapTest(EnhancedTestCase):
         self.assertEqual(os.readlink(os.path.join(self.modules, 'tools', 'foo', '1.0.lua')), self.foo_module)
         self.assertNotExists(os.path.join(self.modules, 'all', 'baz'))
         self.assertNotExists(self.bwrap_infopath)
-        self.assertExists(self.bwrap_infopath + '.deployed')
+        self.assertEqual(len(glob.glob(self.bwrap_infopath + '.deployed-*')), 1)
 
     def test_deploy_bwrap_checks(self):
         """Test checks done by deploy_bwrap before deploying anything."""
@@ -695,7 +695,7 @@ class BwrapTest(EnhancedTestCase):
                     f"{os.path.join(self.modules, 'tools', 'foo', '1.0.lua')}\n"
                     f"renamed new module file {new_symlink} to ",
                     f"created symlink {new_symlink} to {self.foo_module}",
-                    f"renamed {self.bwrap_infopath} to {self.bwrap_infopath}.deployed",
+                    f"renamed {self.bwrap_infopath} to {self.bwrap_infopath}.deployed-",
                     "dry run, so 2 installation(s) with their module files were not deployed",
                 ]
                 if method == 'swap':
@@ -742,6 +742,9 @@ class BwrapTest(EnhancedTestCase):
         self.assertEqual(len(log_files), 1)
         self.assertIn("deployed 2 installation(s) with their module files", read_file(log_files[0]))
         self.assertIn(f"== log file: {log_files[0]}", stdout)
+        # renamed bwrap_info.json has same timestamp as log file
+        timestamp = os.path.basename(log_files[0])[len('easybuild-deploy-'):-len('.log')]
+        self.assertExists(f"{self.bwrap_infopath}.deployed-{timestamp}")
 
 
 def suite(loader=None):

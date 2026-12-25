@@ -882,8 +882,12 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
         if lock_name:
             remove_lock(lock_name)
 
+    # same timestamp for renamed bwrap_info.json and deploy log file, so they can be matched
+    timestamp = time.strftime('%Y%m%d.%H%M%S')
+
     # rename bwrap_info.json, so the same installations are not deployed twice
-    rename_path(info['bwrap_infopath'], info['bwrap_infopath'] + '.deployed')
+    # (with timestamp, so bwrap_info.json of earlier deploys is not overwritten)
+    rename_path(info['bwrap_infopath'], f"{info['bwrap_infopath']}.deployed-{timestamp}")
 
     if build_option('extended_dry_run'):
         print_msg(f"dry run, so {len(installations)} installation(s) with their module files were not deployed",
@@ -894,7 +898,7 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP):
 
     if logfile:
         # failing to copy the log file is not fatal, since the installations are already deployed
-        deploy_logfile = os.path.join(bwrap_installpath, f"easybuild-deploy-{time.strftime('%Y%m%d.%H%M%S')}.log")
+        deploy_logfile = os.path.join(bwrap_installpath, f"easybuild-deploy-{timestamp}.log")
         try:
             copy_file(logfile, deploy_logfile)
             print_msg(f"log file: {deploy_logfile}")

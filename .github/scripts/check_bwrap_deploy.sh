@@ -42,7 +42,7 @@ main() {
         || failures=$((failures + 1))
 
     check "bwrap_info.json renamed after deploy" \
-        test -f /tmp/bwrap-installpath/bwrap_info.json.deployed || failures=$((failures + 1))
+        compgen -G "/tmp/bwrap-installpath/bwrap_info.json.deployed-*" || failures=$((failures + 1))
     check "deploy log file copied to bwrap install path" \
         compgen -G "/tmp/bwrap-installpath/easybuild-deploy-*.log" || failures=$((failures + 1))
 
