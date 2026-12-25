@@ -59,9 +59,6 @@ BWRAP_WORKDIR = 'workdir'
 BWRAP_DEPLOY_NEW_SUFFIX = '.eb-bwrap-new'
 BWRAP_DEPLOY_OLD_SUFFIX = '.eb-bwrap-old'
 
-# extended attributes that mark a directory as opaque in the upper layer of an overlay
-OVERLAY_OPAQUE_XATTRS = ['user.overlay.opaque', 'trusted.overlay.opaque']
-
 # structure of bwrap info (written to bwrap_info.json): type of value for each key
 BWRAP_INFO_STRUCTURE = {
     'bwrap_cmd': list,
@@ -363,6 +360,10 @@ def prepare_bwrap(bwrap_installpath, job=False):
             use_overlayfs = True
 
         if use_overlayfs:
+            # the installation directory does not exist (mkdir does not fail for an existing directory, read-only
+            # or not, which is used as mount target for a bind mount), so it only exists in the upper layer:
+            # deleting files in it never creates whiteouts, and recreating it never marks it as opaque
+            # (both only needed to hide files in the lower layer), so it can be deployed by just copying it
             # go up the tree until we find a directory that exists
             while not os.path.exists(installdir):
                 installdir = os.path.dirname(installdir)
@@ -449,31 +450,6 @@ def is_safe_relpath(path):
     return '..' not in path.split(os.sep) and os.path.normpath(path) != '.'
 
 
-def find_overlay_whiteouts(path):
-    """
-    Find whiteouts (character devices with device number 0/0) in specified directory,
-    which mark deleted files in the upper layer of an overlay
-
-    :param path: directory to search in
-    :return: list of paths to whiteouts
-    """
-    def raise_error(err):
-        raise EasyBuildError(f"Failed to check {err.filename} for overlay whiteouts: {err}")
-
-    whiteouts = []
-    # directories that can not be scanned are skipped by os.walk by default, so any whiteouts in them would be missed
-    for dirpath, dirnames, filenames in os.walk(path, onerror=raise_error):
-        for name in dirnames + filenames:
-            entry = os.path.join(dirpath, name)
-            try:
-                st = os.lstat(entry)
-            except OSError as err:
-                raise_error(err)
-            if stat.S_ISCHR(st.st_mode) and st.st_rdev == 0:
-                whiteouts.append(entry)
-    return whiteouts
-
-
 def det_deploy_paths(installdir):
     """
     Determine (hidden) paths next to installation directory, used while deploying a bwrap installation
@@ -525,15 +501,6 @@ def stage_installdir(bwrap_installdir, installdir):
 
     # parent directories are created when copying
     copy_dir(bwrap_installdir, new_dir, symlinks=True)
-
-    # an installation directory that was removed and recreated in an overlay is marked as opaque
-    for xattr in OVERLAY_OPAQUE_XATTRS:
-        try:
-            os.removexattr(new_dir, xattr, follow_symlinks=False)
-            _log.info(f"Removed extended attribute {xattr} (overlay opaque directory marker) from {new_dir}")
-        except OSError:
-            # not set (normal case), or not permitted (trusted.* as non-root): nothing to remove
-            pass
 
     return superseded
 
@@ -706,8 +673,6 @@ def check_bwrap_deploy(bwrap_installpath, method):
 
     bwrap_installpath_software = bwrap_info['bwrap_installpath_software']
     bwrap_installpath_modules = bwrap_info['bwrap_installpath_modules']
-    # whiteouts can only be there if overlays were used (checking requires walking the whole installation)
-    used_overlay = '--overlay' in bwrap_info['bwrap_cmd']
     problems = []
     for subdir, _ in installations:
         bwrap_installdir = os.path.join(bwrap_installpath_software, subdir)
@@ -717,11 +682,6 @@ def check_bwrap_deploy(bwrap_installpath, method):
                             f"(not marked as successful in {os.path.join(bwrap_installpath, BWRAP_SUCCESS_DIR)})")
         elif not os.path.isdir(bwrap_installdir):
             problems.append(f"* {subdir}: installation directory {bwrap_installdir} not found")
-        elif used_overlay:
-            whiteouts = find_overlay_whiteouts(bwrap_installdir)
-            if whiteouts:
-                problems.append(f"* {subdir}: deleting files is not supported (overlay whiteouts found: "
-                                f"{', '.join(whiteouts)})")
     for relpath in all_mod_relpaths:
         if not os.path.lexists(os.path.join(bwrap_installpath_modules, relpath)):
             problems.append(f"* {relpath}: module file not found in {bwrap_installpath_modules}")

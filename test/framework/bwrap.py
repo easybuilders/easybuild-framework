@@ -432,22 +432,6 @@ class BwrapTest(EnhancedTestCase):
         self.assertEqual(os.listdir(self.foo_installdir), ['old.txt'])
         self.assertEqual(read_file(self.foo_module), 'old foo module')
 
-        # whiteouts (deleted files) are only searched for if overlays were used
-        def fake_find_overlay_whiteouts(path):
-            return [os.path.join(path, 'removed.txt')]
-
-        self.setup_deploy()
-        with mock.patch.object(bwrap, 'find_overlay_whiteouts', side_effect=fake_find_overlay_whiteouts) as fake:
-            self.deploy()
-            fake.assert_not_called()
-
-            self.setup_deploy()
-            bwrap_info = json.loads(read_file(self.bwrap_infopath))
-            bwrap_info['bwrap_cmd'].append('--overlay')
-            write_file(self.bwrap_infopath, json.dumps(bwrap_info))
-            error_pattern = r"\* bar/2.0: deleting files is not supported \(overlay whiteouts found: .*/removed.txt\)"
-            self.assert_deploy_fails(error_pattern)
-
     def test_deploy_bwrap(self):
         """Test deploy_bwrap function."""
         # removed directories, with foo module file at that time
