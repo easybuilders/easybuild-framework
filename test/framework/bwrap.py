@@ -40,6 +40,7 @@ from unittest import TextTestRunner, mock
 from easybuild.framework.easyconfig.tools import parse_easyconfigs
 from easybuild.main import build_and_install_software
 from easybuild.tools.build_log import EasyBuildError
+import easybuild.main
 import easybuild.tools.bwrap as bwrap
 from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_installations, get_bwrap_info
 from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, set_bwrap_info, update_bwrap_info
@@ -310,7 +311,7 @@ class BwrapTest(EnhancedTestCase):
 
         bwrap_info = {
             'bwrap_cmd': ['bwrap'],
-            'bwrap_eb_options': ['--disable-bwrap'],
+            'bwrap_eb_options': ['--disable-bwrap', '--disable-bwrap-deploy'],
             'bwrap_installpath': self.bwrap_installpath,
             'installpath_software': self.software,
             'installpath_modules': self.modules,
@@ -710,6 +711,37 @@ class BwrapTest(EnhancedTestCase):
         # bwrap install path is cleaned up (by default)
         self.assertEqual(sorted(os.listdir(self.bwrap_installpath)), ['.locks', os.path.basename(log_files[0])])
         self.assertIn(f"== cleaned up bwrap install path {self.bwrap_installpath}", stdout)
+
+    def test_bwrap_with_bwrap_deploy(self):
+        """Test --bwrap together with --bwrap-deploy: deploying in separate EasyBuild run after building."""
+        bwrap_installpath = os.path.join(self.test_prefix, 'bwrap')
+        set_bwrap_info('bwrap_installpath', bwrap_installpath)
+        os.environ['EB_BWRAP_CMD'] = 'bwrap'
+        with mock.patch('easybuild.tools.bwrap.subprocess.run') as run:
+            run.return_value.returncode = 0
+            self.assertEqual(bwrap.deploy_after_bwrap(['--bwrap', '--bwrap-deploy']), 0)
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[3:], ['--bwrap', '--bwrap-deploy', '--disable-bwrap',
+                                   f'--bwrap-installpath={bwrap_installpath}'])
+        self.assertNotIn('EB_BWRAP_CMD', run.call_args.kwargs['env'])
+
+        # only deployed after building, also if building failed with --bwrap-deploy=successful;
+        # exit code of building is kept if it failed
+        toy_ec = os.path.join(TEST_ECS_DIR, 't', 'toy', 'toy-0.0.eb')
+        for deploy, build_exit_code, deployed, exit_code in [('', 0, True, 0), ('', 1, False, 1),
+                                                             ('=successful', 1, True, 1)]:
+            args = [toy_ec, '--experimental', '--bwrap', f'--bwrap-deploy{deploy}']
+            set_bwrap_info('installations', ['toy/0.0'])
+            # build options are already initialised for tests, so --bwrap is not picked up from args
+            with mock.patch('easybuild.main.main', return_value=0), \
+                 mock.patch('easybuild.main.build_option', side_effect=lambda name: name == 'bwrap'), \
+                 mock.patch('easybuild.main.prepare_bwrap'), \
+                 mock.patch('easybuild.main.rerun_with_bwrap', return_value=build_exit_code), \
+                 mock.patch('easybuild.main.deploy_after_bwrap', return_value=0) as deploy_after_bwrap:
+                with self.mocked_stdout_stderr(), self.assertRaises(SystemExit) as cm:
+                    easybuild.main.main_with_hooks(args=args)
+            self.assertEqual(cm.exception.code, exit_code)
+            self.assertEqual(deploy_after_bwrap.called, deployed)
 
 
 def suite(loader=None):

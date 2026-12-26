@@ -289,8 +289,9 @@ class EasyBuildOptions(GeneralOption):
         opts = OrderedDict({
             'bwrap': ("Build/install in bubblewrap namespace, enabling installation to a temporary location before "
                       "moving to the final destination", None, 'store_true', False),
-            'bwrap-deploy': ("Deploy installations done with --bwrap in --bwrap-installpath "
-                             "to their final location: 'all' (only if all of them were completed successfully), "
+            'bwrap-deploy': ("Deploy installations done with --bwrap in --bwrap-installpath to their final location "
+                             "(together with --bwrap: right after building them): "
+                             "'all' (only if all of them were completed successfully), "
                              "or 'successful' (only those that were completed successfully, the others are "
                              "discarded)", 'choice', 'store_or_False', 'all', ['all', 'successful']),
             'bwrap-deploy-method': ("Method to replace existing installations with --bwrap-deploy: 'swap' renames "

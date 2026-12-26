@@ -64,8 +64,8 @@ from easybuild.framework.easyconfig.tools import categorize_files_by_type, dep_g
 from easybuild.framework.easyconfig.tools import det_easyconfig_paths, dump_env_script, get_paths_for
 from easybuild.framework.easyconfig.tools import parse_easyconfigs, review_pr, run_contrib_checks, skip_available
 from easybuild.framework.easyconfig.tweak import obtain_ec_for, tweak
-from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_installations, get_bwrap_info
-from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, rerun_with_bwrap, update_bwrap_info
+from easybuild.tools.bwrap import check_bwrap_config, deploy_after_bwrap, deploy_bwrap, det_installations
+from easybuild.tools.bwrap import get_bwrap_info, mark_bwrap_success, prepare_bwrap, rerun_with_bwrap, update_bwrap_info
 from easybuild.tools.config import JOB_DEPS_TYPE_ALWAYS_RUN, build_option, find_last_log, get_repository
 from easybuild.tools.config import get_repositorypath
 from easybuild.tools.containers.common import containerize
@@ -599,6 +599,9 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
             raise EasyBuildError(f"--job-deps-type={JOB_DEPS_TYPE_ALWAYS_RUN} can not be used together with --bwrap: "
                                  "jobs would also run if a job they depend on failed, while the installation they "
                                  "depend on is then missing or incomplete in the bwrap namespace")
+        if options.job and options.bwrap_deploy:
+            raise EasyBuildError("--bwrap-deploy can not be used (yet) together with --bwrap and --job: "
+                                 "run 'eb --bwrap-deploy' once all jobs have finished instead")
         check_bwrap_config(options.bwrap_installpath)
         # updating installations because process_eb_args may run multiple times:
         # once for each easyconfig in the easystack
@@ -772,11 +775,10 @@ def main(args=None, logfile=None, do_build=None, testing=False, modtool=None, pr
                                   terse=options.terse):
             silent_exit_code = EasyBuildExit.MISSING_EASYCONFIG
 
-    elif options.bwrap_deploy:
+    # with --bwrap, deploying is done after building, in a separate EasyBuild run (see deploy_after_bwrap)
+    elif options.bwrap_deploy and not options.bwrap:
         # require that 'experimental' configuration setting is enabled
         _log.experimental("support for deploying installations done in bwrap namespace (--bwrap-deploy)")
-        if options.bwrap:
-            raise EasyBuildError("--bwrap and --bwrap-deploy can not be used together")
         # in the bwrap namespace, the final installation directories are the bind mounts of the bwrap ones
         if os.getenv('EB_BWRAP_CMD'):
             raise EasyBuildError("--bwrap-deploy can not be used in a bwrap namespace ($EB_BWRAP_CMD is set)")
@@ -792,7 +794,7 @@ def main(args=None, logfile=None, do_build=None, testing=False, modtool=None, pr
     # non-verbose cleanup after handling GitHub integration stuff or printing terse info
     early_stop_options = [
         options.add_pr_labels,
-        options.bwrap_deploy,
+        options.bwrap_deploy and not options.bwrap,
         options.check_eb_deps,
         options.check_github,
         options.create_index,
@@ -892,7 +894,13 @@ def main_with_hooks(args=None):
         rerun_bwrap = build_option('bwrap') and get_bwrap_info('installations') and not eb_go.options.job
         if int(exit_code) == 0 and rerun_bwrap:
             prepare_bwrap(get_bwrap_info('bwrap_installpath'))
-            rerun_with_bwrap()
+            exit_code = rerun_with_bwrap(args)
+            # with --bwrap-deploy=successful, also deploy if not all installations were completed successfully
+            bwrap_deploy = eb_go.options.bwrap_deploy
+            if bwrap_deploy and (exit_code == 0 or bwrap_deploy == 'successful'):
+                deploy_exit_code = deploy_after_bwrap(args)
+                # if building failed, its exit code is kept
+                exit_code = exit_code or deploy_exit_code
         sys.exit(int(exit_code))
     except EasyBuildError as err:
         run_hook(FAIL, hooks, args=[err])

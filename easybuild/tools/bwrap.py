@@ -410,8 +410,9 @@ def prepare_bwrap(bwrap_installpath, job=False):
     set_bwrap_info('bwrap_cmd', bwrap_cmd)
     bwrap_cmd_str = ' '.join(bwrap_cmd)
 
-    # disable `--bwrap` to prepare for a real installation (in bwrap namespace)
-    bwrap_eb_options = ['--disable-bwrap']
+    # disable `--bwrap` to prepare for a real installation (in bwrap namespace),
+    # and `--bwrap-deploy`, since deploying is done outside of the bwrap namespace (see deploy_after_bwrap)
+    bwrap_eb_options = ['--disable-bwrap', '--disable-bwrap-deploy']
     set_bwrap_info('bwrap_eb_options', bwrap_eb_options)
 
     _log.info(f'Info needed for bwrap: {_bwrap_info}')
@@ -914,10 +915,37 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP, clea
             print_warning(f"Failed to copy log file {logfile} to {deploy_logfile}: {err}", log=_log)
 
 
-def rerun_with_bwrap():
-    "Rerun EasyBuild with bwrap"
-    eb_cmd = [sys.executable, '-m', EASYBUILD_MAIN] + sys.argv[1:]
+def rerun_with_bwrap(args=None):
+    """
+    Rerun EasyBuild with bwrap
+
+    :param args: command line arguments of EasyBuild run (default: sys.argv)
+    :return: exit code of EasyBuild run in bwrap namespace
+    """
+    if args is None:
+        args = sys.argv[1:]
+    eb_cmd = [sys.executable, '-m', EASYBUILD_MAIN] + args
     full_cmd = get_bwrap_info('bwrap_cmd') + eb_cmd + get_bwrap_info('bwrap_eb_options')
 
     _log.info(f'Rerunning EasyBuild with command: {" ".join(full_cmd)}')
-    sys.exit(subprocess.run(full_cmd).returncode)
+    return subprocess.run(full_cmd).returncode
+
+
+def deploy_after_bwrap(args=None):
+    """
+    Deploy installations done in bwrap namespace (--bwrap together with --bwrap-deploy),
+    in a separate EasyBuild run outside of the bwrap namespace, as done with 'eb --bwrap-deploy'
+
+    :param args: command line arguments of EasyBuild run (default: sys.argv)
+    :return: exit code of EasyBuild run for deploying
+    """
+    if args is None:
+        args = sys.argv[1:]
+    # bwrap install path may be set per easystack entry, so it can differ from the one on the command line
+    cmd = [sys.executable, '-m', EASYBUILD_MAIN] + args
+    cmd += ['--disable-bwrap', f"--bwrap-installpath={get_bwrap_info('bwrap_installpath')}"]
+    # $EB_BWRAP_CMD is set by prepare_bwrap, but deploying is not done in bwrap namespace
+    env = {key: value for key, value in os.environ.items() if key != 'EB_BWRAP_CMD'}
+
+    _log.info(f'Deploying with command: {" ".join(cmd)}')
+    return subprocess.run(cmd, env=env).returncode
