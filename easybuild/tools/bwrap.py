@@ -39,7 +39,7 @@ import time
 from easybuild.base import fancylogger
 from easybuild.framework.easyconfig.easyconfig import ActiveMNS
 from easybuild.tools.build_log import EasyBuildError, dry_run_msg, print_msg, print_warning
-from easybuild.tools.config import BWRAP_DEPLOY_METHODS, BWRAP_DEPLOY_RSYNC, BWRAP_DEPLOY_SWAP, IGNORE
+from easybuild.tools.config import BWRAP_DEPLOY_RSYNC, BWRAP_DEPLOY_SWAP, IGNORE
 from easybuild.tools.config import build_option, install_path, ConfigurationVariables
 from easybuild.tools.filetools import adjust_permissions, check_lock, copy_dir, copy_file, create_lock, mkdir
 from easybuild.tools.filetools import read_file, remove_dir, remove_file, remove_lock, rename_path, symlink, which
@@ -658,8 +658,6 @@ def check_bwrap_deploy(bwrap_installpath, method, successful_only=False):
              'bwrap_installpath_software', 'bwrap_installpath_modules'), and installations to deploy
              ('installations'): list of (installation subdirectory, paths to module files) pairs, in dependency order
     """
-    if method not in BWRAP_DEPLOY_METHODS:
-        raise EasyBuildError(f"Unknown deploy method '{method}', should be one of: {', '.join(BWRAP_DEPLOY_METHODS)}")
     if method == BWRAP_DEPLOY_RSYNC and not which('rsync', on_error=IGNORE):
         raise EasyBuildError("Command 'rsync' not found, required to deploy installations with rsync")
 
