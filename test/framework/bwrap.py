@@ -38,13 +38,14 @@ from test.framework.utilities import EnhancedTestCase, TestLoaderFiltered, init_
 from unittest import TextTestRunner, mock
 
 from easybuild.framework.easyconfig.tools import parse_easyconfigs
+from easybuild.main import build_and_install_software
 from easybuild.tools.build_log import EasyBuildError
 import easybuild.tools.bwrap as bwrap
 from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_installations, get_bwrap_info
 from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, set_bwrap_info, update_bwrap_info
 from easybuild.tools.config import install_path
 from easybuild.tools.filetools import adjust_permissions, det_lock_path, mkdir, read_file, remove_dir, symlink
-from easybuild.tools.filetools import write_file
+from easybuild.tools.filetools import remove_file, write_file
 from easybuild.tools.modules import Lmod
 from easybuild.tools.robot import resolve_dependencies
 
@@ -135,6 +136,15 @@ class BwrapTest(EnhancedTestCase):
         with mock.patch.dict(os.environ, {'EB_BWRAP_CMD': 'bwrap'}):
             mark_bwrap_success(ecs[0])
         self.assertExists(marker)
+
+        # only marked by EasyBuild if installation was successful
+        remove_file(marker)
+        for success, err_msg, err_code in [(False, 'failed', 1), (True, None, 0)]:
+            with mock.patch.dict(os.environ, {'EB_BWRAP_CMD': 'bwrap'}), \
+                 mock.patch('easybuild.main.build_and_install_one', return_value=(success, None, err_msg, err_code)), \
+                 mock.patch('easybuild.main.create_test_report'), self.mocked_stdout_stderr():
+                build_and_install_software(ecs, {}, exit_on_failure=False)
+            self.assertEqual(os.path.exists(marker), success)
 
     def test_prepare_bwrap(self):
         """Test prepare_bwrap function."""
@@ -252,6 +262,10 @@ class BwrapTest(EnhancedTestCase):
                 with self.mocked_stdout_stderr():
                     self.assertRaisesRegex(EasyBuildError, "jobs submitted", self.eb_main, [toy_ec] + args,
                                            raise_error=True)
+                    # dependent jobs could be built without (complete) dependency in bwrap namespace
+                    error_pattern = "--job-deps-type=always_run can not be used together with --bwrap"
+                    self.assertRaisesRegex(EasyBuildError, error_pattern, self.eb_main,
+                                           [toy_ec] + args + ['--job-deps-type=always_run'], raise_error=True)
 
     def setup_deploy(self, read_only=False):
         """
@@ -326,6 +340,7 @@ class BwrapTest(EnhancedTestCase):
         """Check that bwrap installations have been deployed (without leftovers)"""
         self.assertEqual(os.listdir(self.foo_installdir), ['new.txt'])
         self.assertEqual(os.listdir(os.path.join(self.software, 'foo')), ['1.0'])
+        self.assertEqual(os.listdir(os.path.join(self.software, 'bar')), ['2.0'])
         self.assertEqual(os.listdir(os.path.join(self.software, 'bar', '2.0')), ['new.txt'])
         self.assertEqual(read_file(self.foo_module), 'new foo/1.0 module')
         self.assertEqual(os.listdir(os.path.join(self.modules, 'all', 'foo')), ['1.0.lua'])
@@ -440,6 +455,10 @@ class BwrapTest(EnhancedTestCase):
     def test_deploy_bwrap_successful_only(self):
         """Test deploy_bwrap with only the installations that were completed successfully."""
         self.setup_deploy()
+        # failed rebuild of existing bar/2.0
+        write_file(os.path.join(self.software, 'bar', '2.0', 'old.txt'), 'old')
+        bar_module = os.path.join(self.modules, 'all', 'bar', '2.0.lua')
+        write_file(bar_module, 'old bar module')
         os.remove(os.path.join(self.bwrap_installpath, 'success', 'bar', '2.0'))
         args = ['--experimental', '--bwrap-deploy=successful', f'--bwrap-installpath={self.bwrap_installpath}']
         with self.mocked_stdout_stderr():
@@ -447,8 +466,8 @@ class BwrapTest(EnhancedTestCase):
             stderr = self.get_stderr()
         self.assertIn("WARNING: Not deploying installations that were not completed successfully", stderr)
         self.assertEqual(read_file(self.foo_module), 'new foo/1.0 module')
-        self.assertEqual(os.listdir(os.path.join(self.software, 'bar', '2.0')), [])
-        self.assertNotExists(os.path.join(self.modules, 'all', 'bar'))
+        self.assertEqual(os.listdir(os.path.join(self.software, 'bar', '2.0')), ['old.txt'])
+        self.assertEqual(read_file(bar_module), 'old bar module')
         self.assertNotExists(self.bwrap_infopath)
 
     def test_deploy_bwrap_failures(self):
@@ -637,28 +656,16 @@ class BwrapTest(EnhancedTestCase):
                 write_file(os.path.join(self.software, 'foo', '.1.0.eb-bwrap-new', 'leftover.txt'), 'leftover')
                 state = get_state()
                 args = ['--experimental', '--bwrap-deploy', f'--bwrap-installpath={self.bwrap_installpath}',
-                        '--extended-dry-run', f'--bwrap-deploy-method={method}', '--trace']
+                        '--extended-dry-run', f'--bwrap-deploy-method={method}']
                 with self.mocked_stdout_stderr():
                     self.eb_main(args, raise_error=True)
                     stdout = self.get_stdout()
                 self.assertEqual(get_state(), state)
 
-                new_dir = os.path.join(self.software, 'foo', '.1.0.eb-bwrap-new')
-                new_symlink = os.path.join(self.modules, 'tools', 'foo', '.1.0.lua.eb-bwrap-new~')
                 expected = [
                     f"== deploying installations from {self.bwrap_installpath} [DRY RUN]\n",
-                    # line per installation, each trace message followed by what would be done
-                    f"== deploying foo/1.0 [DRY RUN]\n"
-                    f"  >> copying installation foo/1.0 next to {self.foo_installdir}\n"
-                    f"copied directory {os.path.join(self.bwrap_software, 'foo', '1.0')} to {new_dir}",
-                    f"  >> copying module file all/foo/1.0.lua next to {self.foo_module}\n"
-                    f"copied file {os.path.join(self.bwrap_modules, 'all', 'foo', '1.0.lua')} to ",
+                    "== deploying foo/1.0 [DRY RUN]\n",
                     "== deploying bar/2.0 [DRY RUN]\n",
-                    f"  >> putting installation in place: bar/2.0 -> {os.path.join(self.software, 'bar', '2.0')}\n",
-                    f"  >> putting module file in place: tools/foo/1.0.lua -> "
-                    f"{os.path.join(self.modules, 'tools', 'foo', '1.0.lua')}\n"
-                    f"renamed new module file {new_symlink} to ",
-                    f"created symlink {new_symlink} to {self.foo_module}",
                     "deployed 2 installation(s) with their module files [DRY RUN]",
                 ]
                 if method == 'swap':

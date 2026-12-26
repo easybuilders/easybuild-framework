@@ -36,7 +36,8 @@ main() {
     check "deployed UnZip works" "$software/UnZip/6.0/bin/unzip" -v || failures=$((failures + 1))
 
     check "deployed UnZip module works" \
-        bash -lc "module use $modules && module load UnZip/6.0 && unzip -v" || failures=$((failures + 1))
+        bash -lc "module use $modules && module load UnZip/6.0 && test \"\$(command -v unzip)\" = $software/UnZip/6.0/bin/unzip" \
+        || failures=$((failures + 1))
 
     check "no leftovers of deploy" test -z "$(find "$software" "$modules" -name '.*.eb-bwrap-*')" \
         || failures=$((failures + 1))
