@@ -66,7 +66,8 @@ from easybuild.framework.easyconfig.tools import parse_easyconfigs, review_pr, r
 from easybuild.framework.easyconfig.tweak import obtain_ec_for, tweak
 from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_installations, get_bwrap_info
 from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, rerun_with_bwrap, update_bwrap_info
-from easybuild.tools.config import build_option, find_last_log, get_repository, get_repositorypath
+from easybuild.tools.config import JOB_DEPS_TYPE_ALWAYS_RUN, build_option, find_last_log, get_repository
+from easybuild.tools.config import get_repositorypath
 from easybuild.tools.containers.common import containerize
 from easybuild.tools.docs import list_software
 from easybuild.tools.environment import restore_env
@@ -592,6 +593,12 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
         # jobs would be submitted per easystack entry, while the bwrap namespace must be prepared once for all jobs
         if options.job and options.easystack:
             raise EasyBuildError("--job is not supported (yet) with --bwrap when using an easystack file")
+        # in bwrap namespace, an existing installation of a dependency is hidden by its (empty or incomplete)
+        # installation in the bwrap install path, which could then be used to build installations that depend on it
+        if options.job and options.job_deps_type == JOB_DEPS_TYPE_ALWAYS_RUN:
+            raise EasyBuildError(f"--job-deps-type={JOB_DEPS_TYPE_ALWAYS_RUN} can not be used together with --bwrap: "
+                                 "jobs would also run if a job they depend on failed, while the installation they "
+                                 "depend on is then missing or incomplete in the bwrap namespace")
         check_bwrap_config(options.bwrap_installpath)
         # updating installations because process_eb_args may run multiple times:
         # once for each easyconfig in the easystack
