@@ -43,7 +43,6 @@ Authors:
 import copy
 import os
 import stat
-import subprocess
 import sys
 import tempfile
 import traceback
@@ -66,7 +65,7 @@ from easybuild.framework.easyconfig.tools import det_easyconfig_paths, dump_env_
 from easybuild.framework.easyconfig.tools import parse_easyconfigs, review_pr, run_contrib_checks, skip_available
 from easybuild.framework.easyconfig.tweak import obtain_ec_for, tweak
 from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_installations, get_bwrap_info
-from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, update_bwrap_info
+from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, rerun_with_bwrap, update_bwrap_info
 from easybuild.tools.config import build_option, find_last_log, get_repository, get_repositorypath
 from easybuild.tools.containers.common import containerize
 from easybuild.tools.docs import list_software
@@ -95,8 +94,6 @@ from easybuild.tools.version import different_major_versions
 
 
 _log = None
-
-EASYBUILD_MAIN = 'easybuild.main'
 
 if sys.version_info < (3, 9):
     full_py_ver = '.'.join(str(x) for x in sys.version_info[:3])
@@ -871,15 +868,6 @@ def prepare_main(args=None, logfile=None, testing=None):
     eb_go, cfg_settings = set_up_configuration(args=args, logfile=logfile, testing=testing)
 
     return init_session_state, eb_go, cfg_settings
-
-
-def rerun_with_bwrap():
-    "Rerun EasyBuild with bwrap"
-    eb_cmd = ['python', '-m', EASYBUILD_MAIN] + sys.argv[1:]
-    full_cmd = get_bwrap_info('bwrap_cmd') + eb_cmd + get_bwrap_info('bwrap_eb_options')
-
-    _log.info(f'Rerunning EasyBuild with command: {" ".join(full_cmd)}')
-    sys.exit(subprocess.run(full_cmd).returncode)
 
 
 def main_with_hooks(args=None):

@@ -34,6 +34,8 @@ import functools
 import json
 import os
 import stat
+import subprocess
+import sys
 import time
 
 from easybuild.base import fancylogger
@@ -50,6 +52,9 @@ from easybuild.tools.utilities import trace_msg
 
 
 BWRAP_INFO_JSON = 'bwrap_info.json'
+
+# module to run with 'python -m' to rerun EasyBuild
+EASYBUILD_MAIN = 'easybuild.main'
 
 # subdirectory of bwrap install path with markers for successful installations (one file per installation subdir)
 BWRAP_SUCCESS_DIR = 'success'
@@ -906,3 +911,12 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP, clea
             print_msg(f"log file: {deploy_logfile}")
         except EasyBuildError as err:
             print_warning(f"Failed to copy log file {logfile} to {deploy_logfile}: {err}", log=_log)
+
+
+def rerun_with_bwrap():
+    "Rerun EasyBuild with bwrap"
+    eb_cmd = [sys.executable, '-m', EASYBUILD_MAIN] + sys.argv[1:]
+    full_cmd = get_bwrap_info('bwrap_cmd') + eb_cmd + get_bwrap_info('bwrap_eb_options')
+
+    _log.info(f'Rerunning EasyBuild with command: {" ".join(full_cmd)}')
+    sys.exit(subprocess.run(full_cmd).returncode)
