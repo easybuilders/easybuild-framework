@@ -2970,6 +2970,56 @@ class FileToolsTest(EnhancedTestCase):
         self.assertEqual(ft.read_file(test_file), 'test123')
         self.assertNotExists(new_test_file)
 
+    def test_rename_path(self):
+        """Test rename_path function"""
+        test_file = os.path.join(self.test_prefix, 'test.txt')
+        ft.write_file(test_file, 'test123')
+        new_test_file = os.path.join(self.test_prefix, 'new_test.txt')
+
+        ft.rename_path(test_file, new_test_file)
+        self.assertNotExists(test_file)
+        self.assertEqual(ft.read_file(new_test_file), 'test123')
+
+        # existing file is replaced
+        ft.write_file(test_file, 'gibberish')
+        ft.rename_path(new_test_file, test_file)
+        self.assertEqual(ft.read_file(test_file), 'test123')
+        self.assertNotExists(new_test_file)
+
+        # directories can be renamed too, replacing an existing empty directory
+        test_dir = os.path.join(self.test_prefix, 'dir')
+        ft.write_file(os.path.join(test_dir, 'test.txt'), 'test')
+        new_test_dir = os.path.join(self.test_prefix, 'new_dir')
+        ft.mkdir(new_test_dir)
+        ft.rename_path(test_dir, new_test_dir)
+        self.assertNotExists(test_dir)
+        self.assertEqual(ft.read_file(os.path.join(new_test_dir, 'test.txt')), 'test')
+
+        # existing non-empty directory is not replaced, description is included in error message
+        # (error is either 'Directory not empty' or 'File exists', depending on the filesystem)
+        ft.write_file(os.path.join(test_dir, 'other.txt'), 'other')
+        error_pattern = r"Failed to rename test directory .*/new_dir to .*/dir: .*(not empty|File exists)"
+        self.assertRaisesRegex(EasyBuildError, error_pattern, ft.rename_path, new_test_dir, test_dir,
+                               descr='test directory')
+
+        # also test behaviour of rename_path under --dry-run
+        build_options = {
+            'extended_dry_run': True,
+            'silent': False,
+        }
+        init_config(build_options=build_options)
+
+        with self.mocked_stdout_stderr():
+            ft.rename_path(test_file, new_test_file, descr='test file')
+            stdout = self.get_stdout()
+            stderr = self.get_stderr()
+
+        # informative message printed, but file was not actually renamed
+        self.assertRegex(stdout, r"^renamed test file .*/test\.txt to .*/new_test\.txt$")
+        self.assertEqual(stderr, '')
+        self.assertEqual(ft.read_file(test_file), 'test123')
+        self.assertNotExists(new_test_file)
+
     def test_find_backup_name_candidate(self):
         """Test find_backup_name_candidate"""
         test_file = os.path.join(self.test_prefix, 'test.txt')

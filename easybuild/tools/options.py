@@ -62,6 +62,7 @@ from easybuild.toolchains.compiler.systemcompiler import TC_CONSTANT_SYSTEM
 from easybuild.tools import LooseVersion, build_log, run  # build_log should always stay there, to ensure EasyBuildLog
 from easybuild.tools.build_log import DEVEL_LOG_LEVEL, EasyBuildError, EasyBuildExit
 from easybuild.tools.build_log import init_logging, log_start, print_msg, print_warning, raise_easybuilderror
+from easybuild.tools.config import BWRAP_DEPLOY_METHODS, BWRAP_DEPLOY_SWAP
 from easybuild.tools.config import CHECKSUM_PRIORITY_CHOICES, DEFAULT_CHECKSUM_PRIORITY
 from easybuild.tools.config import CONT_IMAGE_FORMATS, CONT_TYPES, DEFAULT_CONT_TYPE, DEFAULT_ALLOW_LOADED_MODULES
 from easybuild.tools.config import DEFAULT_BRANCH, DEFAULT_DOWNLOAD_TIMEOUT
@@ -288,6 +289,18 @@ class EasyBuildOptions(GeneralOption):
         opts = OrderedDict({
             'bwrap': ("Build/install in bubblewrap namespace, enabling installation to a temporary location before "
                       "moving to the final destination", None, 'store_true', False),
+            'bwrap-deploy': ("Deploy installations done with --bwrap in --bwrap-installpath "
+                             "to their final location: 'all' (only if all of them were completed successfully), "
+                             "or 'successful' (only those that were completed successfully, the others are "
+                             "discarded)", 'choice', 'store_or_False', 'all', ['all', 'successful']),
+            'bwrap-deploy-method': ("Method to replace existing installations with --bwrap-deploy: 'swap' renames "
+                                    "the installation directories (only unavailable very briefly), "
+                                    "'rsync' updates the installation directory in place: "
+                                    "files are replaced atomically, but one by one",
+                                    'choice', 'store', BWRAP_DEPLOY_SWAP, BWRAP_DEPLOY_METHODS),
+            'cleanup-bwrap-installpath': ("Clean up --bwrap-installpath after deploying installations successfully "
+                                          "with --bwrap-deploy (deploy log files are kept)",
+                                          None, 'store_true', True),
             'dry-run': ("Print build overview incl. dependencies (full paths)", None, 'store_true', False),
             'dry-run-short': ("Print build overview incl. dependencies (short paths)", None, 'store_true', False, 'D'),
             'extended-dry-run': ("Print build environment and (expected) build procedure that will be performed",

@@ -38,6 +38,7 @@ Authors:
 import math
 import os
 import re
+import shlex
 
 from easybuild.base import fancylogger
 from easybuild.framework.easyblock import get_easyblock_instance
@@ -172,7 +173,12 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
     full_eb_cmd = f"{eb_cmd} %(spec)s {opts_str} %(add_opts)s --testoutput=%(output_dir)s"
 
     if bwrap_cmd:
-        full_eb_cmd = ' '.join(bwrap_cmd) + ' ' + full_eb_cmd
+        # '%' characters are escaped, since job command is a template
+        bwrap_cmd_str = ' '.join(bwrap_cmd)
+        full_eb_cmd = bwrap_cmd_str.replace('%', '%%') + ' ' + full_eb_cmd
+        # set $EB_BWRAP_CMD explicitly, since environment of submitting process is not always passed to jobs
+        # (required to mark successful installations, see mark_bwrap_success)
+        pre_cmd.append(f"export EB_BWRAP_CMD={shlex.quote(bwrap_cmd_str).replace('%', '%%')}")
 
     command = ' && '.join(pre_cmd + [full_eb_cmd])
 
