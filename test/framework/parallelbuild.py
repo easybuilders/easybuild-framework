@@ -380,6 +380,19 @@ class ParallelBuildTest(EnhancedTestCase):
         }
         self.assertEqual(jobs[1].job_specs, expected)
 
+        # with --bwrap and --bwrap-deploy, an extra job deploys installations (outside of bwrap namespace),
+        # after all other jobs
+        bwrap_info = {'bwrap_cmd': ['bwrap'], 'bwrap_eb_options': ['--disable-bwrap', '--disable-bwrap-deploy'],
+                      'bwrap_installpath': '/tmp/bwrap'}
+        with patch.dict(bwrap._bwrap_info, bwrap_info), self.mocked_stdout():
+            jobs = submit_jobs(ordered_ecs, ['--bwrap'], prepare_first=False, bwrap_deploy='all')
+        self.assertEqual(len(jobs), 3)
+        deploy_specs = jobs[2].job_specs
+        self.assertEqual(deploy_specs['dependency'], f'afterok:{jobs[0].jobid}:{jobs[1].jobid}')
+        self.assertTrue(deploy_specs['wrap'].startswith('unset TMPDIR EB_BWRAP_CMD && '))
+        self.assertTrue(deploy_specs['wrap'].endswith(
+            ' --bwrap --disable-job --disable-bwrap --bwrap-deploy=all --bwrap-installpath=/tmp/bwrap'))
+
         write_file(sbatch, MOCKED_SBATCH[:-3] + "\n    echo 'sbatch: submission failed' >&2\n    exit 1\nfi")
         with self.mocked_stdout():
             self.assertRaisesRegex(EasyBuildError, "Submitting job '.*' failed", build_easyconfigs_in_parallel,

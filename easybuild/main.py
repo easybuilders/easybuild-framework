@@ -599,9 +599,11 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
             raise EasyBuildError(f"--job-deps-type={JOB_DEPS_TYPE_ALWAYS_RUN} can not be used together with --bwrap: "
                                  "jobs would also run if a job they depend on failed, while the installation they "
                                  "depend on is then missing or incomplete in the bwrap namespace")
-        if options.job and options.bwrap_deploy:
-            raise EasyBuildError("--bwrap-deploy can not be used (yet) together with --bwrap and --job: "
-                                 "run 'eb --bwrap-deploy' once all jobs have finished instead")
+        # with --job, installations are deployed in a job that only runs if all other jobs were successful
+        # (see submit_jobs)
+        if options.job and options.bwrap_deploy == 'successful':
+            raise EasyBuildError("--bwrap-deploy=successful can not be used together with --bwrap and --job: "
+                                 "use --bwrap-deploy, or run 'eb --bwrap-deploy=successful' once all jobs have ended")
         check_bwrap_config(options.bwrap_installpath)
         # updating installations because process_eb_args may run multiple times:
         # once for each easyconfig in the easystack
@@ -632,7 +634,8 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
         # jobs are run in bwrap namespace, which must be prepared before submitting them (once for all jobs)
         if options.bwrap and get_bwrap_info('installations'):
             prepare_bwrap(get_bwrap_info('bwrap_installpath'), job=True)
-        submit_jobs(ordered_ecs, eb_go.generate_cmd_line(), testing=testing, tweak_map=tweak_map)
+        submit_jobs(ordered_ecs, eb_go.generate_cmd_line(), testing=testing, tweak_map=tweak_map,
+                    bwrap_deploy=options.bwrap and options.bwrap_deploy)
         if not testing:
             print_msg("Submitted parallel build jobs, exiting now")
             return True
