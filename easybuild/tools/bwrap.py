@@ -86,6 +86,9 @@ _log = fancylogger.getLogger('bwrap', fname=False)
 def get_bwrap_info(key):
     """
     Get specified info w.r.t. use of bwrap
+
+    :param key: key of info to get (see _bwrap_info)
+    :return: value for specified key
     """
     if key in _bwrap_info:
         return _bwrap_info[key]
@@ -96,6 +99,9 @@ def get_bwrap_info(key):
 def set_bwrap_info(key, value):
     """
     Set specified info w.r.t. use of bwrap
+
+    :param key: key of info to set (see _bwrap_info)
+    :param value: value to set
     """
     if key in _bwrap_info:
         _bwrap_info[key] = value
@@ -107,6 +113,9 @@ def update_bwrap_info(key, value):
     """
     Update specified info w.r.t. use of bwrap (only supports 'list' values currently):
     only items that are not in the list yet are added (at the end, so the order is retained)
+
+    :param key: key of info to update (see _bwrap_info)
+    :param value: list of items to add
     """
     if key in _bwrap_info:
         current_value = _bwrap_info[key]
@@ -223,6 +232,7 @@ def det_success_marker(bwrap_installpath, install_subdir):
 
     :param bwrap_installpath: bwrap install path
     :param install_subdir: installation subdirectory, relative to the software install path
+    :return: path to marker file
     """
     return os.path.join(bwrap_installpath, BWRAP_SUCCESS_DIR, install_subdir)
 
@@ -444,6 +454,7 @@ def is_safe_relpath(path):
     Check whether specified path is a relative path below the directory it is relative to, without '..'
 
     :param path: path to check
+    :return: True if path is safe, False otherwise
     """
     if not isinstance(path, str) or not path or os.path.isabs(path):
         return False
