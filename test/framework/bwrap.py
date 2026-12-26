@@ -715,9 +715,10 @@ class BwrapTest(EnhancedTestCase):
     def test_bwrap_with_bwrap_deploy(self):
         """Test --bwrap together with --bwrap-deploy: deploying in separate EasyBuild run after building."""
         bwrap_installpath = os.path.join(self.test_prefix, 'bwrap')
-        set_bwrap_info('bwrap_installpath', bwrap_installpath)
         os.environ['EB_BWRAP_CMD'] = 'bwrap'
-        with mock.patch('easybuild.tools.bwrap.subprocess.run') as run:
+        # don't change global bwrap info for other tests
+        bwrap_info = {'bwrap_installpath': bwrap_installpath, 'installations': ['toy/0.0']}
+        with mock.patch.dict(bwrap._bwrap_info, bwrap_info), mock.patch('easybuild.tools.bwrap.subprocess.run') as run:
             run.return_value.returncode = 0
             self.assertEqual(bwrap.deploy_after_bwrap(['--bwrap', '--bwrap-deploy']), 0)
         cmd = run.call_args.args[0]
@@ -731,9 +732,9 @@ class BwrapTest(EnhancedTestCase):
         for deploy, build_exit_code, deployed, exit_code in [('', 0, True, 0), ('', 1, False, 1),
                                                              ('=successful', 1, True, 1)]:
             args = [toy_ec, '--experimental', '--bwrap', f'--bwrap-deploy{deploy}']
-            set_bwrap_info('installations', ['toy/0.0'])
             # build options are already initialised for tests, so --bwrap is not picked up from args
-            with mock.patch('easybuild.main.main', return_value=0), \
+            with mock.patch.dict(bwrap._bwrap_info, bwrap_info), \
+                 mock.patch('easybuild.main.main', return_value=0), \
                  mock.patch('easybuild.main.build_option', side_effect=lambda name: name == 'bwrap'), \
                  mock.patch('easybuild.main.prepare_bwrap'), \
                  mock.patch('easybuild.main.rerun_with_bwrap', return_value=build_exit_code), \

@@ -919,7 +919,7 @@ def rerun_with_bwrap(args=None):
     """
     Rerun EasyBuild with bwrap
 
-    :param args: command line arguments of EasyBuild run (default: sys.argv)
+    :param args: command line arguments of EasyBuild run (default: sys.argv[1:])
     :return: exit code of EasyBuild run in bwrap namespace
     """
     if args is None:
@@ -936,13 +936,13 @@ def deploy_after_bwrap(args=None):
     Deploy installations done in bwrap namespace (--bwrap together with --bwrap-deploy),
     in a separate EasyBuild run outside of the bwrap namespace, as done with 'eb --bwrap-deploy'
 
-    :param args: command line arguments of EasyBuild run (default: sys.argv)
+    :param args: command line arguments of EasyBuild run (default: sys.argv[1:])
     :return: exit code of EasyBuild run for deploying
     """
     if args is None:
         args = sys.argv[1:]
-    # bwrap install path may be set per easystack entry, so it can differ from the one on the command line
     cmd = [sys.executable, '-m', EASYBUILD_MAIN] + args
+    # bwrap install path may be set per easystack entry, so it can differ from the one on the command line
     cmd += ['--disable-bwrap', f"--bwrap-installpath={get_bwrap_info('bwrap_installpath')}"]
     # $EB_BWRAP_CMD is set by prepare_bwrap, but deploying is not done in bwrap namespace
     env = {key: value for key, value in os.environ.items() if key != 'EB_BWRAP_CMD'}
