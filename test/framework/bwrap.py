@@ -326,7 +326,7 @@ class BwrapTest(EnhancedTestCase):
         """Check that bwrap installations have been deployed (without leftovers)"""
         self.assertEqual(os.listdir(self.foo_installdir), ['new.txt'])
         self.assertEqual(os.listdir(os.path.join(self.software, 'foo')), ['1.0'])
-        self.assertEqual(os.listdir(os.path.join(self.software, 'bar')), ['2.0'])
+        self.assertEqual(os.listdir(os.path.join(self.software, 'bar', '2.0')), ['new.txt'])
         self.assertEqual(read_file(self.foo_module), 'new foo/1.0 module')
         self.assertEqual(os.listdir(os.path.join(self.modules, 'all', 'foo')), ['1.0.lua'])
         self.assertEqual(read_file(os.path.join(self.modules, 'all', 'bar', '2.0.lua')), 'new bar/2.0 module')
