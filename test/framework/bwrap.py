@@ -662,7 +662,7 @@ class BwrapTest(EnhancedTestCase):
                     f"{os.path.join(self.modules, 'tools', 'foo', '1.0.lua')}\n"
                     f"renamed new module file {new_symlink} to ",
                     f"created symlink {new_symlink} to {self.foo_module}",
-                    "dry run, so 2 installation(s) with their module files were not deployed",
+                    "deployed 2 installation(s) with their module files [DRY RUN]",
                 ]
                 if method == 'swap':
                     expected.append(f"renamed old installation {self.foo_installdir} to ")

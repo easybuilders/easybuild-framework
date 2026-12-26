@@ -755,6 +755,11 @@ def cleanup_bwrap_installpath(bwrap_installpath):
 
     :param bwrap_installpath: bwrap install path
     """
+    msg = f"cleaned up bwrap install path {bwrap_installpath}"
+    if build_option('extended_dry_run'):
+        print_msg(f"{msg} [DRY RUN]", log=_log)
+        return
+
     variables = ConfigurationVariables()
     for subdir in [variables['subdir_software'], variables['subdir_modules'], BWRAP_WORKDIR, BWRAP_SUCCESS_DIR]:
         path = os.path.join(bwrap_installpath, subdir)
@@ -767,7 +772,7 @@ def cleanup_bwrap_installpath(bwrap_installpath):
                 _log.info(f"Failed to make {path} accessible before removing it: {err}")
             if not remove_path(path, "cleaning up bwrap install path"):
                 return
-    print_msg(f"cleaned up bwrap install path {bwrap_installpath}", log=_log)
+    print_msg(msg, log=_log)
 
 
 @lock_bwrap_installpath
@@ -888,17 +893,12 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP, clea
     _log.info(f"Contents of {info['bwrap_infopath']}:\n{read_file(info['bwrap_infopath'])}")
     remove_file(info['bwrap_infopath'])
 
-    if build_option('extended_dry_run'):
-        print_msg(f"dry run, so {len(installations)} installation(s) with their module files were not deployed",
-                  log=_log)
-        return
-
-    print_msg(f"deployed {len(installations)} installation(s) with their module files", log=_log)
+    print_msg(f"deployed {len(installations)} installation(s) with their module files{dry_run_txt}", log=_log)
 
     if cleanup:
         cleanup_bwrap_installpath(bwrap_installpath)
 
-    if logfile:
+    if logfile and not build_option('extended_dry_run'):
         # failing to copy the log file is not fatal, since the installations are already deployed
         deploy_logfile = os.path.join(bwrap_installpath, f"easybuild-deploy-{time.strftime('%Y%m%d.%H%M%S')}.log")
         try:
