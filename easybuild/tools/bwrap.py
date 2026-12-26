@@ -309,8 +309,7 @@ def prepare_bwrap(bwrap_installpath, job=False):
         try:
             mkdir(path, parents=True)
         except EasyBuildError as err:
-            raise EasyBuildError(f"{descr} install path {path} does not exist and could not be created, "
-                                 f"it must exist when launching EasyBuild with bwrap: {err}") from err
+            raise EasyBuildError(f"{descr} install path {path} does not exist and could not be created: {err}") from err
 
     variables = ConfigurationVariables()
     bwrap_installpath_software = os.path.join(bwrap_installpath, variables['subdir_software'])
