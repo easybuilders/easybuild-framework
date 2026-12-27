@@ -337,6 +337,41 @@ class RobotTest(EnhancedTestCase):
         self.assertEqual('foss/2018a', res[2]['full_mod_name'])
         self.assertEqual('foo/1.2.3', res[3]['full_mod_name'])
 
+    def test_resolve_dependencies_source_deps(self):
+        """Test whether robot also resolves dependencies listed in source_deps."""
+        self.install_mock_module()
+        init_config(build_options={'robot': True, 'robot_path': [TEST_ECS_DIR], 'validate': False})
+
+        test_ec = os.path.join(self.test_prefix, 'test.eb')
+        test_ec_txt = '\n'.join([
+            "easyblock = 'ConfigureMake'",
+            "name = 'test'",
+            "version = '1.0'",
+            "homepage = 'https://example.com'",
+            "description = 'test'",
+            "toolchain = SYSTEM",
+            "",
+        ])
+
+        for source_deps in ["[('gzip', '1.4')]", "[[('gzip', '1.4')], [('gzip', '1.4')]]"]:
+            MockModule.avail_modules = []
+            write_file(test_ec, test_ec_txt + "source_deps = " + source_deps)
+            ecs, _ = parse_easyconfigs([(test_ec, False)], validate=False)
+            ec = ecs[0]['ec']
+
+            res = resolve_dependencies(ecs, self.modtool)
+            self.assertEqual([x['full_mod_name'] for x in res], ['gzip/1.4', 'test/1.0'])
+            self.assertIn('gzip-1.4.eb', dry_run(ecs, self.modtool))
+            self.assertFalse(check_conflicts(ecs, self.modtool))
+            self.assertIn('gzip', [d['name'] for d in ec.all_dependencies])
+
+            # only required to fetch the sources, so not part of the build environment
+            self.assertEqual(ec.dependencies(), [])
+
+            MockModule.avail_modules = ['gzip/1.4']
+            res = resolve_dependencies(ecs, self.modtool)
+            self.assertEqual([x['full_mod_name'] for x in res], ['test/1.0'])
+
     def test_resolve_dependencies_existing_modules(self):
         """Test order in case modules already being available."""
         def mkdepspec(name, version):
