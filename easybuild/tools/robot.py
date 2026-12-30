@@ -119,7 +119,7 @@ def check_conflicts(easyconfigs, modtool, check_inter_ec_conflicts=True, return_
     for node in ordered_ecs:
         node_key = mk_key(node)
 
-        parsed_build_deps = node['ec'].builddependencies()
+        parsed_build_deps = node['ec'].builddependencies() + node['ec'].source_dependencies()
 
         # take into account listed multi-deps;
         # these will be included in the list of build dependencies (see EasyConfig.handle_multi_deps),

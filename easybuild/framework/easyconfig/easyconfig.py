@@ -1245,6 +1245,17 @@ class EasyConfig:
 
         return retained_deps
 
+    def source_dependencies(self):
+        """
+        Return an array of parsed source dependencies (after filtering, if requested).
+        These are only required for the fetch step, so they are not included in dependencies().
+        """
+        deps = self['source_deps']
+        # may be a list of lists, just like builddependencies
+        if deps and isinstance(deps[0], (list, tuple)):
+            deps = flatten(deps)
+        return self.filter_deps(deps)
+
     def dependency_names(self, build_only=False, runtime_only=False):
         """
         Return a set of names of all (direct) dependencies after filtering.
@@ -1318,10 +1329,10 @@ class EasyConfig:
 
     @property
     def all_dependencies(self):
-        """Return list of all dependencies, incl. hidden/build deps & toolchain, but excluding filtered deps."""
+        """Return list of all dependencies, incl. hidden/build/source deps & toolchain, but excluding filtered deps."""
         if self._all_dependencies is None:
             self.log.debug("Composing list of all dependencies (incl. toolchain)")
-            self._all_dependencies = copy.deepcopy(self.dependencies())
+            self._all_dependencies = copy.deepcopy(self.dependencies() + self.source_dependencies())
             if not is_system_toolchain(self['toolchain']['name']):
                 self._all_dependencies.append(self.toolchain.as_dict())
 
@@ -2311,8 +2322,8 @@ def make_easyconfig_dict(ec: EasyConfig, original_spec: Optional[str] = None) ->
         _log.debug("Adding build dependency %s for app %s." % (dep, name))
         result['builddependencies'].append(dep)
 
-    # add dependencies (including build & hidden dependencies)
-    for dep in ec.dependencies():
+    # add dependencies (including build, hidden & source dependencies)
+    for dep in ec.dependencies() + ec.source_dependencies():
         _log.debug("Adding dependency %s for app %s." % (dep, name))
         result['dependencies'].append(dep)
 
