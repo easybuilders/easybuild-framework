@@ -49,6 +49,7 @@ from easybuild.tools.filetools import get_cwd
 from easybuild.tools.module_naming_scheme.utilities import det_full_ec_version
 from easybuild.tools.job.backend import job_backend, JobBackend
 from easybuild.tools.repository.repository import init_repository
+from easybuild.tools.run import RunShellCmdError
 
 
 _log = fancylogger.getLogger('parallelbuild', fname=False)
@@ -240,5 +241,9 @@ def prepare_easyconfig(ec):
         _log.debug("Cleaning up log file %s..." % easyblock_instance.logfile)
         easyblock_instance.close_log()
         os.remove(easyblock_instance.logfile)
+    except RunShellCmdError as err:
+        # report details on failed shell command, like when a shell command fails during installation
+        err.print()
+        raise EasyBuildError("An error occurred while preparing %s: %s", ec, err)
     except (OSError, EasyBuildError) as err:
         raise EasyBuildError("An error occurred while preparing %s: %s", ec, err)
