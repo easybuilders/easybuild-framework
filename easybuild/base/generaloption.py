@@ -961,7 +961,7 @@ class GeneralOption:
                 loggername = prefix.replace('.', '_')  # . indicate hierarchy in logging land
 
         self.log = getLogger(name=loggername)
-        self.options = None
+        self.options: Values = None  # type: ignore
         self.args = None
 
         self.autocompleter = autocompleter
