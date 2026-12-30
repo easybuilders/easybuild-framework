@@ -335,6 +335,10 @@ def get_toolchain_hierarchy(parent_toolchain, incl_capabilities=False):
     optional_toolchains = {tc_class.NAME for tc_class in all_tc_classes if getattr(tc_class, 'OPTIONAL', False)}
     composite_toolchains = {tc_class.NAME for tc_class in all_tc_classes if len(tc_class.__bases__) > 1}
 
+    if parent_toolchain['name'] not in subtoolchains:
+        raise EasyBuildError("Toolchain %s not found, available toolchains: %s",
+                             parent_toolchain['name'], ', '.join(sorted(subtoolchains)))
+
     # the parent toolchain is at the top of the hierarchy,
     # we need a copy so that adding capabilities (below) doesn't affect the original object
     toolchain_hierarchy = [copy.copy(parent_toolchain)]

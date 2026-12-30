@@ -808,6 +808,11 @@ class RobotTest(EnhancedTestCase):
             'robot_path': TEST_ECS_DIR,
         })
 
+        # unknown toolchain results in a clear error (rather than a crash)
+        error_pattern = "Toolchain nosuchtoolchain not found, available toolchains: .*foss"
+        self.assertErrorRegex(EasyBuildError, error_pattern, get_toolchain_hierarchy,
+                              {'name': 'nosuchtoolchain', 'version': '1.0'})
+
         fosscuda_hierarchy = get_toolchain_hierarchy({'name': 'fosscuda', 'version': '2018a'})
         self.assertEqual(fosscuda_hierarchy, [
             {'name': 'GCC', 'version': '6.4.0-2.28'},
