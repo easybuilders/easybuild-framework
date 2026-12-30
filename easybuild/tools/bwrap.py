@@ -33,6 +33,7 @@ Authors:
 import functools
 import json
 import os
+import shlex
 import stat
 import subprocess
 import sys
@@ -249,7 +250,7 @@ def mark_bwrap_success(ec):
 
     :param ec: easyconfig spec (dict) that was installed successfully
     """
-    # only in bwrap namespace ($EB_BWRAP_CMD is set when EasyBuild is rerun with bwrap)
+    # only in bwrap namespace ($EB_BWRAP_CMD is set by bwrap command, see prepare_bwrap)
     if not os.getenv('EB_BWRAP_CMD'):
         return
     marker = det_success_marker(build_option('bwrap_installpath'), ActiveMNS().det_install_subdir(ec['ec']))
@@ -286,7 +287,7 @@ def prepare_bwrap(bwrap_installpath, job=False):
     Prepare for running EasyBuild with bwrap:
     - update _bwrap_info
     - write json metadata file with contents of _bwrap_info
-    - set environment variable $EB_BWRAP_CMD
+    - compose bwrap command, which sets environment variable $EB_BWRAP_CMD in bwrap namespace
 
     :param bwrap_installpath: bwrap install path
     :param job: whether installations are done in jobs (--job)
@@ -407,8 +408,11 @@ def prepare_bwrap(bwrap_installpath, job=False):
     for x in sorted(bwrap_opts, key=lambda opts: (opts[-1], opts)):
         bwrap_cmd.extend(x)
 
+    # $EB_BWRAP_CMD is only set in bwrap namespace (see mark_bwrap_success), to the bwrap command (without setting
+    # $EB_BWRAP_CMD), so the interactive debug shell can be started in bwrap namespace (see run.py)
+    bwrap_cmd.extend(['--setenv', 'EB_BWRAP_CMD', shlex.join(bwrap_cmd)])
     set_bwrap_info('bwrap_cmd', bwrap_cmd)
-    bwrap_cmd_str = ' '.join(bwrap_cmd)
+    bwrap_cmd_str = shlex.join(bwrap_cmd)
 
     # disable `--bwrap` to prepare for a real installation (in bwrap namespace),
     # and `--bwrap-deploy`, since deploying is done outside of the bwrap namespace (see deploy_after_bwrap)
@@ -426,10 +430,6 @@ def prepare_bwrap(bwrap_installpath, job=False):
     trace_msg(f'bwrap command (to prefix eb command): {bwrap_cmd_str}')
     trace_msg(f'bwrap info file: {bwrap_infopath}')
     trace_msg(f'bwrap EasyBuild options: {bwrap_eb_options}')
-
-    # set environment variable $EB_BWRAP_CMD to make it available for the interactive debug shell
-    # when rerunning with bwrap
-    os.environ['EB_BWRAP_CMD'] = bwrap_cmd_str
 
 
 def read_bwrap_info_file(bwrap_installpath):
@@ -944,8 +944,6 @@ def deploy_after_bwrap(args=None):
     cmd = [sys.executable, '-m', EASYBUILD_MAIN] + args
     # bwrap install path may be set per easystack entry, so it can differ from the one on the command line
     cmd += ['--disable-bwrap', f"--bwrap-installpath={get_bwrap_info('bwrap_installpath')}"]
-    # $EB_BWRAP_CMD is set by prepare_bwrap, but deploying is not done in bwrap namespace
-    env = {key: value for key, value in os.environ.items() if key != 'EB_BWRAP_CMD'}
 
     _log.info(f'Deploying with command: {" ".join(cmd)}')
-    return subprocess.run(cmd, env=env).returncode
+    return subprocess.run(cmd).returncode

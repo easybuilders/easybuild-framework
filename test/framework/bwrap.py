@@ -31,6 +31,7 @@ import errno
 import glob
 import json
 import os
+import shlex
 import stat
 import sys
 from test.framework import TEST_ECS_DIR
@@ -183,8 +184,9 @@ class BwrapTest(EnhancedTestCase):
             '--bind', bwrap_modules, modules,
             '--bind', os.path.join(bwrap_software, 'bar', '2.0'), os.path.join(software, 'bar', '2.0'),
         ]
+        # $EB_BWRAP_CMD is only set in bwrap namespace
+        expected.extend(['--setenv', 'EB_BWRAP_CMD', shlex.join(expected)])
         self.assertEqual(get_bwrap_info('bwrap_cmd'), expected)
-        self.assertEqual(os.environ['EB_BWRAP_CMD'], ' '.join(expected))
         bwrap_info = json.loads(read_file(os.path.join(bwrap_installpath, 'bwrap_info.json')))
         self.assertEqual(bwrap_info['bwrap_cmd'], expected)
         self.assertEqual(bwrap_info['installations'], installations)
@@ -240,7 +242,7 @@ class BwrapTest(EnhancedTestCase):
             '--overlay', os.path.join(bwrap_software, 'foo'), os.path.join(bwrap_workdir, 'software', 'foo'),
             os.path.join(software, 'foo'),
         ]
-        self.assertEqual(get_bwrap_info('bwrap_cmd'), expected)
+        self.assertEqual(get_bwrap_info('bwrap_cmd')[:-3], expected)
         for subdir in [('all', 'foo'), ('all', 'baz'), ('tools', 'baz')]:
             self.assertTrue(os.path.isdir(os.path.join(bwrap_modules, *subdir)))
         self.assertNotExists(os.path.join(bwrap_modules, 'all', 'foo', '0.9.lua'))
@@ -715,7 +717,6 @@ class BwrapTest(EnhancedTestCase):
     def test_bwrap_with_bwrap_deploy(self):
         """Test --bwrap together with --bwrap-deploy: deploying in separate EasyBuild run after building."""
         bwrap_installpath = os.path.join(self.test_prefix, 'bwrap')
-        os.environ['EB_BWRAP_CMD'] = 'bwrap'
         # don't change global bwrap info for other tests
         bwrap_info = {'bwrap_installpath': bwrap_installpath, 'installations': ['toy/0.0']}
         with mock.patch.dict(bwrap._bwrap_info, bwrap_info), mock.patch('easybuild.tools.bwrap.subprocess.run') as run:
@@ -724,7 +725,6 @@ class BwrapTest(EnhancedTestCase):
         cmd = run.call_args.args[0]
         self.assertEqual(cmd[3:], ['--bwrap', '--bwrap-deploy', '--disable-bwrap',
                                    f'--bwrap-installpath={bwrap_installpath}'])
-        self.assertNotIn('EB_BWRAP_CMD', run.call_args.kwargs['env'])
 
         # only deployed after building, also if building failed with --bwrap-deploy=successful;
         # exit code of building is kept if it failed

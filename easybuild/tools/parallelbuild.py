@@ -175,8 +175,7 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
         # deploying is done outside of bwrap namespace, as with 'eb --bwrap-deploy' (cfr. deploy_after_bwrap)
         deploy_opts = opts + ['--disable-bwrap', f'--bwrap-deploy={bwrap_deploy}',
                               '--bwrap-installpath=' + shlex.quote(get_bwrap_info('bwrap_installpath'))]
-        # $EB_BWRAP_CMD is set by prepare_bwrap, and may be passed to jobs
-        deploy_command = ' && '.join(["unset TMPDIR EB_BWRAP_CMD", f"cd {curdir}", f"{eb_cmd} {' '.join(deploy_opts)}"])
+        deploy_command = ' && '.join(["unset TMPDIR", f"cd {curdir}", f"{eb_cmd} {' '.join(deploy_opts)}"])
         _log.info("Command for job that deploys installations done with --bwrap: %s", deploy_command)
 
     if bwrap_cmd:
@@ -195,11 +194,7 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
 
     if bwrap_cmd:
         # '%' characters are escaped, since job command is a template
-        bwrap_cmd_str = ' '.join(bwrap_cmd)
-        full_eb_cmd = f"{bwrap_cmd_str.replace('%', '%%')} {full_eb_cmd}"
-        # set $EB_BWRAP_CMD explicitly, since environment of submitting process is not always passed to jobs
-        # (required to mark successful installations, see mark_bwrap_success)
-        pre_cmd.append(f"export EB_BWRAP_CMD={shlex.quote(bwrap_cmd_str).replace('%', '%%')}")
+        full_eb_cmd = shlex.join(bwrap_cmd).replace('%', '%%') + ' ' + full_eb_cmd
 
     command = ' && '.join(pre_cmd + [full_eb_cmd])
 

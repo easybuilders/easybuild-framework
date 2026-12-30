@@ -319,14 +319,15 @@ class ParallelBuildTest(EnhancedTestCase):
         cmd = submit_jobs(process_easyconfig(TOY_EC), eb_go.generate_cmd_line(), testing=True)
         self.assertIn(" && /just/testing/bin/eb --debug %(spec)s ", cmd)
 
-        # with --bwrap, jobs are run in bwrap namespace, with $EB_BWRAP_CMD set
-        # ('%' in bwrap command must survive filling in the job command template, see create_job)
-        bwrap_info = {'bwrap_cmd': ['bwrap', '--bind', '/tmp/100%', '/x'], 'bwrap_eb_options': ['--disable-bwrap']}
+        # with --bwrap, jobs are run in bwrap namespace (bwrap command is quoted;
+        # '%' in bwrap command must survive filling in the job command template, see create_job)
+        bwrap_info = {'bwrap_cmd': ['bwrap', '--bind', '/tmp/100%', '/x', '--setenv', 'EB_BWRAP_CMD', 'bwrap --bind'],
+                      'bwrap_eb_options': ['--disable-bwrap']}
         with patch.dict(bwrap._bwrap_info, bwrap_info):
             cmd = submit_jobs(process_easyconfig(TOY_EC), eb_go.generate_cmd_line(), testing=True)
         cmd = cmd % {'spec': 'toy.eb', 'add_opts': '', 'output_dir': '/out'}
-        regex = (r" && export EB_BWRAP_CMD='bwrap --bind /tmp/100% /x' && "
-                 r"bwrap --bind /tmp/100% /x /just/testing/bin/eb --debug toy.eb .* --disable-bwrap ")
+        regex = (r" && bwrap --bind /tmp/100% /x --setenv EB_BWRAP_CMD 'bwrap --bind' "
+                 r"/just/testing/bin/eb --debug toy.eb .* --disable-bwrap ")
         self.assertRegex(cmd, regex)
 
     def test_build_easyconfigs_in_parallel_slurm(self):
@@ -389,7 +390,7 @@ class ParallelBuildTest(EnhancedTestCase):
         self.assertEqual(len(jobs), 3)
         deploy_specs = jobs[2].job_specs
         self.assertEqual(deploy_specs['dependency'], f'afterok:{jobs[0].jobid}:{jobs[1].jobid}')
-        self.assertTrue(deploy_specs['wrap'].startswith('unset TMPDIR EB_BWRAP_CMD && '))
+        self.assertTrue(deploy_specs['wrap'].startswith('unset TMPDIR && '))
         self.assertTrue(deploy_specs['wrap'].endswith(
             ' --bwrap --disable-job --disable-bwrap --bwrap-deploy=all --bwrap-installpath=/tmp/bwrap'))
 
