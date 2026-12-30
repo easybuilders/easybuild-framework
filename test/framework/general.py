@@ -54,7 +54,7 @@ class GeneralTest(EnhancedTestCase):
         ]
 
         for dirpath, _, filenames in os.walk(easybuild_loc):
-            # don't check Python modules in easybuild.base namespace (ingested vsc-base)
+            # don't check Python modules in easybuild.base namespace
             if not dirpath.endswith('easybuild/base'):
                 for filename in [f for f in filenames if f.endswith('.py')]:
                     path = os.path.join(dirpath, filename)

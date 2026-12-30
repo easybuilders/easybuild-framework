@@ -64,7 +64,7 @@ class Client:
         PUT,
     )
 
-    USER_AGENT = 'vsc-rest-client'
+    USER_AGENT = 'easybuild-rest-client'
 
     def __init__(self, url, username=None, password=None, token=None, token_type='Token', user_agent=None,
                  append_slash=False):
