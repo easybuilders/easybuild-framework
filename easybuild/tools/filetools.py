@@ -2691,7 +2691,7 @@ def copy_dir(path: PathOrStr, target_path: PathOrStr, force_in_dry_run: bool = F
 
     shutil.copytree is used if the target path does not exist yet;
     if the target path already exists, the 'copy' function will be used to copy the contents of
-    the source path to the target path
+    the source path to the target path, overwriting existing files
 
     Additional specified named arguments are passed down to shutil.copytree/copy if used.
     """
@@ -2759,6 +2759,35 @@ def copy_dir(path: PathOrStr, target_path: PathOrStr, force_in_dry_run: bool = F
             raise EasyBuildError("Failed to copy directory %s to %s: %s", path, target_path, err)
 
 
+def _copy_symlink(path: PathOrStr, target_path: PathOrStr, force_in_dry_run: bool = False) -> None:
+    """
+    Copy symlink itself (not what it points to) to specified location, replacing an existing file or symlink
+
+    :param path: path of the symlink to copy
+    :param target_path: path to copy the symlink to
+    :param force_in_dry_run: force copying of symlink during dry run
+    """
+    if not force_in_dry_run and build_option('extended_dry_run'):
+        dry_run_msg("copied symlink %s to %s" % (path, target_path))
+        return
+
+    try:
+        link_target = os.readlink(path)
+        if os.path.islink(target_path):
+            os.remove(target_path)
+        elif os.path.isfile(target_path):
+            if os.path.exists(path) and os.path.samefile(path, target_path):
+                # don't replace a file with a symlink to itself
+                _log.debug("Not copying symlink %s to %s since it points to that file", path, target_path)
+                return
+            os.remove(target_path)
+    except OSError as err:
+        raise EasyBuildError("Failed to copy symlink %s to %s: %s", path, target_path, err)
+
+    # note: raises an error if target path is an existing directory
+    symlink(link_target, target_path, use_abspath_source=False)
+
+
 def copy(paths: Union[PathOrStr, List[PathOrStr]], target_path: PathOrStr,
          force_in_dry_run: bool = False, **kwargs) -> None:
     """
@@ -2767,7 +2796,8 @@ def copy(paths: Union[PathOrStr, List[PathOrStr]], target_path: PathOrStr,
     :param paths: path(s) to copy
     :param target_path: target location
     :param force_in_dry_run: force running the command during dry run
-    :param kwargs: additional named arguments to pass down to copy_dir
+    :param kwargs: additional named arguments to pass down to copy_dir;
+                   if symlinks=True is used, symlinks in the list of paths are also preserved
     """
     if isinstance(paths, (str, Path)):
         paths = [paths]
@@ -2778,8 +2808,10 @@ def copy(paths: Union[PathOrStr, List[PathOrStr]], target_path: PathOrStr,
         full_target_path = os.path.join(target_path, os.path.basename(path))
         mkdir(os.path.dirname(full_target_path), parents=True)
 
-        # copy broken symlinks only if 'symlinks=True' is used
-        if os.path.isfile(path) or (os.path.islink(path) and kwargs.get('symlinks')):
+        # preserve symlinks (including broken ones) only if 'symlinks=True' is used, like shutil.copytree does
+        if os.path.islink(path) and kwargs.get('symlinks'):
+            _copy_symlink(path, full_target_path, force_in_dry_run=force_in_dry_run)
+        elif os.path.isfile(path):
             copy_file(path, full_target_path, force_in_dry_run=force_in_dry_run)
         elif os.path.isdir(path):
             copy_dir(path, full_target_path, force_in_dry_run=force_in_dry_run, **kwargs)
