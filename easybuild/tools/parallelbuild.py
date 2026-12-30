@@ -194,7 +194,7 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
 
     if bwrap_cmd:
         # '%' characters are escaped, since job command is a template
-        full_eb_cmd = shlex.join(bwrap_cmd).replace('%', '%%') + ' ' + full_eb_cmd
+        full_eb_cmd = ' '.join(shlex.quote(x) for x in bwrap_cmd).replace('%', '%%') + ' ' + full_eb_cmd
 
     command = ' && '.join(pre_cmd + [full_eb_cmd])
 

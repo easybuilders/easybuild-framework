@@ -185,7 +185,7 @@ class BwrapTest(EnhancedTestCase):
             '--bind', os.path.join(bwrap_software, 'bar', '2.0'), os.path.join(software, 'bar', '2.0'),
         ]
         # $EB_BWRAP_CMD is only set in bwrap namespace
-        expected.extend(['--setenv', 'EB_BWRAP_CMD', shlex.join(expected)])
+        expected.extend(['--setenv', 'EB_BWRAP_CMD', ' '.join(shlex.quote(x) for x in expected)])
         self.assertEqual(get_bwrap_info('bwrap_cmd'), expected)
         bwrap_info = json.loads(read_file(os.path.join(bwrap_installpath, 'bwrap_info.json')))
         self.assertEqual(bwrap_info['bwrap_cmd'], expected)

@@ -410,9 +410,9 @@ def prepare_bwrap(bwrap_installpath, job=False):
 
     # $EB_BWRAP_CMD is only set in bwrap namespace (see mark_bwrap_success), to the bwrap command (without setting
     # $EB_BWRAP_CMD), so the interactive debug shell can be started in bwrap namespace (see run.py)
-    bwrap_cmd.extend(['--setenv', 'EB_BWRAP_CMD', shlex.join(bwrap_cmd)])
+    bwrap_cmd.extend(['--setenv', 'EB_BWRAP_CMD', ' '.join(shlex.quote(x) for x in bwrap_cmd)])
     set_bwrap_info('bwrap_cmd', bwrap_cmd)
-    bwrap_cmd_str = shlex.join(bwrap_cmd)
+    bwrap_cmd_str = ' '.join(shlex.quote(x) for x in bwrap_cmd)
 
     # disable `--bwrap` to prepare for a real installation (in bwrap namespace),
     # and `--bwrap-deploy`, since deploying is done outside of the bwrap namespace (see deploy_after_bwrap)
