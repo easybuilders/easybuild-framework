@@ -722,7 +722,7 @@ class BwrapTest(EnhancedTestCase):
         with mock.patch.dict(bwrap._bwrap_info, bwrap_info), mock.patch('easybuild.tools.bwrap.subprocess.run') as run:
             run.return_value.returncode = 0
             self.assertEqual(bwrap.deploy_after_bwrap(['--bwrap', '--bwrap-deploy']), 0)
-        cmd = run.call_args.args[0]
+        cmd = run.call_args[0][0]
         self.assertEqual(cmd[3:], ['--bwrap', '--bwrap-deploy', '--disable-bwrap',
                                    f'--bwrap-installpath={bwrap_installpath}'])
 
