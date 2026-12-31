@@ -44,7 +44,7 @@ from easybuild.framework.easyblock import get_easyblock_instance
 from easybuild.framework.easyconfig.easyconfig import ActiveMNS
 from easybuild.tools.build_log import EasyBuildError
 from easybuild.tools.bwrap import get_bwrap_info
-from easybuild.tools.config import build_option, get_repository, get_repositorypath
+from easybuild.tools.config import build_option, get_repository, get_repositorypath, install_path
 from easybuild.tools.filetools import get_cwd
 from easybuild.tools.module_naming_scheme.utilities import det_full_ec_version
 from easybuild.tools.job.backend import job_backend, JobBackend
@@ -69,7 +69,7 @@ class BulkJobSubmission:
     def __init__(self):
         """Constructor."""
         self.backend = None
-        # keep track of which job builds which module
+        # keep track of which job builds which module, by (module install path, module name)
         self.module_to_job = {}
 
     def init(self, testing=False):
@@ -121,12 +121,16 @@ def build_easyconfigs_in_parallel(build_command, easyconfigs, output_dir='easybu
     active_job_backend = bulk_submission.backend
     module_to_job = bulk_submission.module_to_job
 
+    # module install path (as added to $MODULEPATH), since a module with the same name in another module install path
+    # is another installation, which may not be found by jobs for this module install path
+    mod_install_path = os.path.join(install_path(typ='modules'), build_option('suffix_modules_path'))
+
     # dependencies have already been resolved,
     # so one can linearly walk over the list and use previous job id's
     jobs = []
 
     for easyconfig in easyconfigs:
-        if easyconfig['ec'].full_mod_name in module_to_job:
+        if (mod_install_path, easyconfig['ec'].full_mod_name) in module_to_job:
             _log.info("Not submitting job for %s, since a job for it was already submitted",
                       easyconfig['ec'].full_mod_name)
             continue
@@ -150,14 +154,15 @@ def build_easyconfigs_in_parallel(build_command, easyconfigs, output_dir='easybu
         deps = [d for d in easyconfig['ec'].all_dependencies if not d.get('external_module', False)]
 
         dep_mod_names = map(ActiveMNS().det_full_module_name, deps)
-        job_deps = [module_to_job[dep] for dep in dep_mod_names if dep in module_to_job]
+        dep_keys = [(mod_install_path, dep) for dep in dep_mod_names]
+        job_deps = [module_to_job[key] for key in dep_keys if key in module_to_job]
 
         # actually (try to) submit job
         active_job_backend.queue(new_job, job_deps)
         _log.info("job %s for module %s has been submitted", new_job, new_job.module)
 
         # update dictionary
-        module_to_job[new_job.module] = new_job
+        module_to_job[(mod_install_path, new_job.module)] = new_job
         jobs.append(new_job)
 
     if complete:
