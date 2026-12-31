@@ -67,7 +67,7 @@ from easybuild.framework.easyconfig.tools import parse_easyconfigs, review_pr, r
 from easybuild.framework.easyconfig.tweak import obtain_ec_for, tweak
 from easybuild.tools.bwrap import check_bwrap_config, det_install_subdirs, det_module_files, get_bwrap_info
 from easybuild.tools.bwrap import prepare_bwrap, update_bwrap_info
-from easybuild.tools.config import build_option, find_last_log, get_repository, get_repositorypath
+from easybuild.tools.config import build_option, find_last_log, get_job_backend, get_repository, get_repositorypath
 from easybuild.tools.containers.common import containerize
 from easybuild.tools.docs import list_software
 from easybuild.tools.environment import restore_env
@@ -85,7 +85,7 @@ from easybuild.tools.output import COLOR_GREEN, COLOR_RED, STATUS_BAR, colorize,
 from easybuild.tools.output import start_progress_bar, stop_progress_bar, update_progress_bar
 from easybuild.tools.robot import check_conflicts, dry_run, missing_deps, resolve_dependencies, search_easyconfigs
 from easybuild.tools.package.utilities import check_pkg_support
-from easybuild.tools.parallelbuild import submit_jobs
+from easybuild.tools.parallelbuild import BulkJobSubmission, submit_jobs
 from easybuild.tools.repository.repository import init_repository
 from easybuild.tools.systemtools import check_easybuild_deps
 from easybuild.tools.testing import create_test_report, overall_test_report, regtest, session_state
@@ -290,6 +290,16 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
     """
     easystack = parse_easystack(easystack_path)
 
+    # with --job, the jobs of all entries are submitted together, with the same job backend (see BulkJobSubmission),
+    # so a different job backend for an entry is refused, before any job is submitted
+    job_backend = get_job_backend()
+    for (path, ec_opts) in easystack.ec_opt_tuples:
+        ec_job_backend = (ec_opts or {}).get('job-backend', job_backend)
+        if ec_job_backend != job_backend:
+            raise EasyBuildError("Job backend %s for %s in easystack file differs from job backend %s: "
+                                 "a different job backend for an easystack entry is not supported",
+                                 ec_job_backend, path, job_backend)
+
     # keep copy of original environment, so we can restore it for every easystack entry
     init_env = copy.deepcopy(os.environ)
 
@@ -298,52 +308,63 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
     # for path in orig_paths:
     #     validate_command_opts(args, opts_per_ec[path])
 
+    # with --job, jobs of all entries are submitted together, so each module gets only one job,
+    # and jobs can depend on jobs of earlier entries
+    bulk_submission = BulkJobSubmission()
+
     # Loop over each item in the EasyStack file, each time updating the config
     # This is because each item in an EasyStack file can have options associated with it
     is_successful = True
-    for (path, ec_opts) in easystack.ec_opt_tuples:
-        _log.debug("Starting build for %s" % path)
+    try:
+        for (path, ec_opts) in easystack.ec_opt_tuples:
+            _log.debug("Starting build for %s" % path)
 
-        # wipe easyconfig caches
-        easyconfig._easyconfigs_cache.clear()
-        easyconfig._easyconfig_files_cache.clear()
+            # wipe easyconfig caches
+            easyconfig._easyconfigs_cache.clear()
+            easyconfig._easyconfig_files_cache.clear()
 
-        # restore environment and reset tempdir (to avoid tmpdir path getting progressively longer)
-        restore_env(init_env)
-        tempfile.tempdir = None
+            # restore environment and reset tempdir (to avoid tmpdir path getting progressively longer)
+            restore_env(init_env)
+            tempfile.tempdir = None
 
-        # If EasyConfig specific arguments were supplied in EasyStack file
-        # merge arguments with original command line args
-        if ec_opts is not None:
-            _log.debug("EasyConfig specific options have been specified for "
-                       "%s in the EasyStack file: %s", path, ec_opts)
-            if args is None:
-                args = sys.argv[1:]
-            ec_args = opts_dict_to_eb_opts(ec_opts)
-            # By appending ec_args to args, ec_args take priority
-            new_args = args + ec_args
-            _log.info("Argument list for %s after merging command line arguments with EasyConfig specific "
-                      "options from the EasyStack file: %s", path, new_args)
-        else:
-            # If no EasyConfig specific arguments are defined, use original args.
-            # That way,set_up_configuration restores the original config
-            new_args = args
+            # If EasyConfig specific arguments were supplied in EasyStack file
+            # merge arguments with original command line args
+            if ec_opts is not None:
+                _log.debug("EasyConfig specific options have been specified for "
+                           "%s in the EasyStack file: %s", path, ec_opts)
+                if args is None:
+                    args = sys.argv[1:]
+                ec_args = opts_dict_to_eb_opts(ec_opts)
+                # By appending ec_args to args, ec_args take priority
+                new_args = args + ec_args
+                _log.info("Argument list for %s after merging command line arguments with EasyConfig specific "
+                          "options from the EasyStack file: %s", path, new_args)
+            else:
+                # If no EasyConfig specific arguments are defined, use original args.
+                # That way,set_up_configuration restores the original config
+                new_args = args
 
-        # Reconfigure
-        eb_go, cfg_settings = set_up_configuration(args=new_args, logfile=logfile, testing=testing,
-                                                   reconfigure=True, silent=True)
-        # Since we reconfigure, we should also reload hooks and get current module tools
-        hooks = load_hooks(eb_go.options.hooks)
-        modtool = modules_tool(testing=testing)
+            # Reconfigure
+            eb_go, cfg_settings = set_up_configuration(args=new_args, logfile=logfile, testing=testing,
+                                                       reconfigure=True, silent=True)
+            # Since we reconfigure, we should also reload hooks and get current module tools
+            hooks = load_hooks(eb_go.options.hooks)
+            modtool = modules_tool(testing=testing)
 
-        # Process actual item in the EasyStack file
-        is_successful &= process_eb_args([path], eb_go, cfg_settings, modtool, testing, init_session_state,
-                                         hooks, do_build)
+            # Process actual item in the EasyStack file
+            is_successful &= process_eb_args([path], eb_go, cfg_settings, modtool, testing, init_session_state,
+                                             hooks, do_build, bulk_submission=bulk_submission)
+    finally:
+        bulk_submission.complete()
+
+    if bulk_submission.backend is not None and not testing:
+        print_msg("Submitted parallel build jobs, exiting now")
 
     return is_successful
 
 
-def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session_state, hooks, do_build):
+def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session_state, hooks, do_build,
+                    bulk_submission=None):
     """
     Remainder of main function, actually process provided arguments (list of files/paths),
     according to specified options.
@@ -358,6 +379,7 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
     :param init_session_state: initial session state, to use in test reports
     :param hooks: hooks, as loaded by load_hooks from the options
     :param do_build: whether or not to actually perform the build
+    :param bulk_submission: BulkJobSubmission instance to use with --job (to share it with other calls)
     """
     options = eb_go.options
 
@@ -621,9 +643,12 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
 
     # submit build as job(s), clean up and exit
     if options.job:
-        submit_jobs(ordered_ecs, eb_go.generate_cmd_line(), testing=testing, tweak_map=tweak_map)
+        submit_jobs(ordered_ecs, eb_go.generate_cmd_line(), testing=testing, tweak_map=tweak_map,
+                    bulk_submission=bulk_submission)
         if not testing:
-            print_msg("Submitted parallel build jobs, exiting now")
+            # with a shared job submission, the jobs are only submitted when it's completed (by the caller)
+            if bulk_submission is None:
+                print_msg("Submitted parallel build jobs, exiting now")
             return True
 
     # build software, will exit when errors occurs (except when testing)
