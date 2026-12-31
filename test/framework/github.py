@@ -542,6 +542,13 @@ class GithubTest(EnhancedTestCase):
         self.assertEqual(len(res), 1)
         self.assertIn("'use_pip': [True,", read_file(res[0]))
 
+        # files touched by commit that are not easyblocks (like easyblock tests) must be ignored;
+        # merge commit that adds custom easyblock for cURL, and also changes test/easyblocks/easyblock_specific.py
+        test_commit = '0c4d53b450f38d9a84bce0571d30bbf9fdd01f2c'
+        res = fetch_files_from_commit(test_commit, github_account='easybuilders', github_repo='easybuild-easyblocks')
+        self.assertEqual(len(res), 1)
+        self.assertTrue(res[0].endswith(os.path.join('ebs_commit_' + test_commit, 'c', 'curl.py')))
+
         # test downloading with short commit, download_repo currently enforces using long commit
         error_pattern = r"Specified commit SHA 7c83a55 for downloading easybuilders/easybuild-easyconfigs "
         error_pattern += r"is not valid, must be full SHA-1 \(40 chars\)"
