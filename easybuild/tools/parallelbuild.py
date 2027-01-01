@@ -175,7 +175,7 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
     if bwrap_cmd:
         # '%' characters are escaped, since job command is a template
         bwrap_cmd_str = ' '.join(bwrap_cmd)
-        full_eb_cmd = bwrap_cmd_str.replace('%', '%%') + ' ' + full_eb_cmd
+        full_eb_cmd = f"{bwrap_cmd_str.replace('%', '%%')} {full_eb_cmd}"
         # set $EB_BWRAP_CMD explicitly, since environment of submitting process is not always passed to jobs
         # (required to mark successful installations, see mark_bwrap_success)
         pre_cmd.append(f"export EB_BWRAP_CMD={shlex.quote(bwrap_cmd_str).replace('%', '%%')}")

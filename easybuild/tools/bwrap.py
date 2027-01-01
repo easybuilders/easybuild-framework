@@ -847,7 +847,8 @@ def deploy_bwrap(bwrap_installpath, logfile=None, method=BWRAP_DEPLOY_SWAP, clea
                 bwrap_mod_path = os.path.join(info['bwrap_installpath_modules'], relpath)
                 # trailing '~' (backup file), so it is never picked up as a module file, by both Lmod and
                 # Environment Modules (leading '.' alone is not enough, that only makes it a hidden module)
-                new_mod_paths[relpath] = det_deploy_paths(mod_path)[0] + '~'
+                new_mod_path, _ = det_deploy_paths(mod_path)
+                new_mod_paths[relpath] = f"{new_mod_path}~"
                 # added before copying, so a partial copy is also removed if copying fails
                 staged_mod_paths.append(new_mod_paths[relpath])
                 stage_module_file(bwrap_mod_path, new_mod_paths[relpath])

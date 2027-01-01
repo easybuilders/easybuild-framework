@@ -98,7 +98,7 @@ class BwrapTest(EnhancedTestCase):
         for mns, syntax, suffix, expected_mods in test_cases:
             with self.subTest(mns=mns, syntax=syntax, suffix=suffix):
                 os.environ['EASYBUILD_MODULE_NAMING_SCHEME'] = mns
-                init_config(args=['--module-syntax=%s' % syntax],
+                init_config(args=[f'--module-syntax={syntax}'],
                             build_options={'robot_path': TEST_ECS_DIR, 'suffix_modules_path': suffix})
                 ecs, _ = parse_easyconfigs([(hwloc_ec, False)])
                 specs = resolve_dependencies(ecs, self.modtool, retain_all_deps=True)
@@ -296,7 +296,7 @@ class BwrapTest(EnhancedTestCase):
         mkdir(os.path.join(self.software, 'bar', '2.0'), parents=True)
         for subdir in ['foo/1.0', 'bar/2.0']:
             write_file(os.path.join(self.bwrap_software, subdir, 'new.txt'), 'new')
-            write_file(os.path.join(self.bwrap_modules, 'all', subdir + '.lua'), f'new {subdir} module')
+            write_file(os.path.join(self.bwrap_modules, 'all', f'{subdir}.lua'), f'new {subdir} module')
             # marked as successful by EasyBuild in bwrap namespace
             write_file(os.path.join(self.bwrap_installpath, 'success', subdir), '')
         # symlinks to module files point to the final location
