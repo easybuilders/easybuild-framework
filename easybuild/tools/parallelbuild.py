@@ -75,10 +75,10 @@ class BulkJobSubmission:
         self.testing = testing
         self.backend = None
         # keep track of which job builds which module, by (module install path, module name)
-        self.module_to_job = {}
+        self._module_to_job = {}
 
     def _key(self, mod_name):
-        """Return key in module_to_job for specified module (in current module install path)."""
+        """Return key in _module_to_job for specified module (in current module install path)."""
         # module install path (as added to $MODULEPATH), since a module with the same name in another module install
         # path is another installation, which may not be found by jobs for this module install path
         mod_install_path = os.path.join(install_path(typ='modules'), build_option('suffix_modules_path'))
@@ -86,15 +86,15 @@ class BulkJobSubmission:
 
     def get_job(self, mod_name):
         """Return job for specified module (in current module install path), or None if there is none."""
-        return self.module_to_job.get(self._key(mod_name))
+        return self._module_to_job.get(self._key(mod_name))
 
     def add_job(self, job):
         """Register submitted job for the module it builds (in current module install path)."""
-        self.module_to_job[self._key(job.module)] = job
+        self._module_to_job[self._key(job.module)] = job
 
     def has_jobs(self):
         """Return whether any jobs were submitted."""
-        return bool(self.module_to_job)
+        return bool(self._module_to_job)
 
     def init(self):
         """Initialise job backend, if that wasn't done yet."""
