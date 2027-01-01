@@ -78,6 +78,11 @@ SOFTWARE = 'software'
 PKG_TOOL_FPM = 'fpm'
 PKG_TYPE_RPM = 'rpm'
 
+# methods to deploy installation directories with --bwrap-deploy
+BWRAP_DEPLOY_SWAP = 'swap'
+BWRAP_DEPLOY_RSYNC = 'rsync'
+BWRAP_DEPLOY_METHODS = [BWRAP_DEPLOY_SWAP, BWRAP_DEPLOY_RSYNC]
+
 CONT_IMAGE_FORMAT_EXT3 = 'ext3'
 CONT_IMAGE_FORMAT_SANDBOX = 'sandbox'
 CONT_IMAGE_FORMAT_SIF = 'sif'
@@ -232,6 +237,7 @@ BUILD_OPTIONS_CMDLINE = {
         'amdgcn_capabilities',
         'backup_modules',
         'banned_linked_shared_libs',
+        'bwrap_installpath',
         'bwrap_options',
         'checksum_priority',
         'container_config',

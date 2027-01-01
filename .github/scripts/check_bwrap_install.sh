@@ -111,6 +111,12 @@ main() {
     check_glob_exists "bwrap bzip2 installed binaries exist" \
         "/tmp/bwrap-installpath/software/bzip2/*/bin/*" || failures=$((failures + 1))
 
+    check_glob_exists "bwrap UnZip installation marked as successful" \
+        "/tmp/bwrap-installpath/success/UnZip/*" || failures=$((failures + 1))
+
+    check_glob_exists "bwrap bzip2 installation marked as successful" \
+        "/tmp/bwrap-installpath/success/bzip2/*" || failures=$((failures + 1))
+
     check_glob_exists "bwrap UnZip EasyBuild logs exist" \
         "/tmp/bwrap-installpath/software/UnZip/*/easybuild/*log*" || failures=$((failures + 1))
 

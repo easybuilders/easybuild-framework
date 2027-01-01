@@ -43,7 +43,6 @@ Authors:
 import copy
 import os
 import stat
-import subprocess
 import sys
 import tempfile
 import traceback
@@ -65,9 +64,10 @@ from easybuild.framework.easyconfig.tools import categorize_files_by_type, dep_g
 from easybuild.framework.easyconfig.tools import det_easyconfig_paths, dump_env_script, get_paths_for
 from easybuild.framework.easyconfig.tools import parse_easyconfigs, review_pr, run_contrib_checks, skip_available
 from easybuild.framework.easyconfig.tweak import obtain_ec_for, tweak
-from easybuild.tools.bwrap import check_bwrap_config, det_install_subdirs, det_module_files, get_bwrap_info
-from easybuild.tools.bwrap import prepare_bwrap, update_bwrap_info
-from easybuild.tools.config import build_option, find_last_log, get_repository, get_repositorypath
+from easybuild.tools.bwrap import check_bwrap_config, deploy_bwrap, det_installations, get_bwrap_info
+from easybuild.tools.bwrap import mark_bwrap_success, prepare_bwrap, rerun_with_bwrap, update_bwrap_info
+from easybuild.tools.config import JOB_DEPS_TYPE_ALWAYS_RUN, build_option, find_last_log, get_repository
+from easybuild.tools.config import get_repositorypath
 from easybuild.tools.containers.common import containerize
 from easybuild.tools.docs import list_software
 from easybuild.tools.environment import restore_env
@@ -95,8 +95,6 @@ from easybuild.tools.version import different_major_versions
 
 
 _log = None
-
-EASYBUILD_MAIN = 'easybuild.main'
 
 if sys.version_info < (3, 9):
     full_py_ver = '.'.join(str(x) for x in sys.version_info[:3])
@@ -196,6 +194,7 @@ def build_and_install_software(ecs, init_session_state, exit_on_failure=True, te
 
         if ec_res['success']:
             ec_results.append(ec['full_mod_name'] + ' (' + colorize('OK', COLOR_GREEN) + ')')
+            mark_bwrap_success(ec)
         else:
             ec_results.append(ec['full_mod_name'] + ' (' + colorize('FAILED', COLOR_RED) + ')')
             failed_cnt += 1
@@ -591,14 +590,20 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
     elif options.bwrap:
         # require that 'experimental' configuration setting is enabled
         _log.experimental("support for building in bwrap namespace (--bwrap)")
+        # jobs would be submitted per easystack entry, while the bwrap namespace must be prepared once for all jobs
+        if options.job and options.easystack:
+            raise EasyBuildError("--job is not supported (yet) with --bwrap when using an easystack file")
+        # in bwrap namespace, an existing installation of a dependency is hidden by its (empty or incomplete)
+        # installation in the bwrap install path, which could then be used to build installations that depend on it
+        if options.job and options.job_deps_type == JOB_DEPS_TYPE_ALWAYS_RUN:
+            raise EasyBuildError(f"--job-deps-type={JOB_DEPS_TYPE_ALWAYS_RUN} can not be used together with --bwrap: "
+                                 "jobs would also run if a job they depend on failed, while the installation they "
+                                 "depend on is then missing or incomplete in the bwrap namespace")
         check_bwrap_config(options.bwrap_installpath)
-        # updating install_subdirs, module_files and module_symlinks because process_eb_args may run multiple times:
+        # updating installations because process_eb_args may run multiple times:
         # once for each easyconfig in the easystack
         specs_to_install = dry_run(easyconfigs, modtool, return_specs_to_install=True)
-        update_bwrap_info('install_subdirs', set(det_install_subdirs(specs_to_install)))
-        module_files, module_symlinks = det_module_files(specs_to_install)
-        update_bwrap_info('module_files', set(module_files))
-        update_bwrap_info('module_symlinks', set(module_symlinks))
+        update_bwrap_info('installations', det_installations(specs_to_install))
         if not options.job:
             return True
 
@@ -621,6 +626,9 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
 
     # submit build as job(s), clean up and exit
     if options.job:
+        # jobs are run in bwrap namespace, which must be prepared before submitting them (once for all jobs)
+        if options.bwrap and get_bwrap_info('installations'):
+            prepare_bwrap(get_bwrap_info('bwrap_installpath'), job=True)
         submit_jobs(ordered_ecs, eb_go.generate_cmd_line(), testing=testing, tweak_map=tweak_map)
         if not testing:
             print_msg("Submitted parallel build jobs, exiting now")
@@ -764,6 +772,17 @@ def main(args=None, logfile=None, do_build=None, testing=False, modtool=None, pr
                                   terse=options.terse):
             silent_exit_code = EasyBuildExit.MISSING_EASYCONFIG
 
+    elif options.bwrap_deploy:
+        # require that 'experimental' configuration setting is enabled
+        _log.experimental("support for deploying installations done in bwrap namespace (--bwrap-deploy)")
+        if options.bwrap:
+            raise EasyBuildError("--bwrap and --bwrap-deploy can not be used together")
+        # in the bwrap namespace, the final installation directories are the bind mounts of the bwrap ones
+        if os.getenv('EB_BWRAP_CMD'):
+            raise EasyBuildError("--bwrap-deploy can not be used in a bwrap namespace ($EB_BWRAP_CMD is set)")
+        deploy_bwrap(options.bwrap_installpath, logfile=logfile, method=options.bwrap_deploy_method,
+                     cleanup=options.cleanup_bwrap_installpath, successful_only=options.bwrap_deploy == 'successful')
+
     elif options.create_index:
         print_msg("Creating index for %s..." % options.create_index, prefix=False)
         index_fp = dump_index(options.create_index, max_age_sec=options.index_max_age)
@@ -773,6 +792,7 @@ def main(args=None, logfile=None, do_build=None, testing=False, modtool=None, pr
     # non-verbose cleanup after handling GitHub integration stuff or printing terse info
     early_stop_options = [
         options.add_pr_labels,
+        options.bwrap_deploy,
         options.check_eb_deps,
         options.check_github,
         options.create_index,
@@ -857,15 +877,6 @@ def prepare_main(args=None, logfile=None, testing=None):
     return init_session_state, eb_go, cfg_settings
 
 
-def rerun_with_bwrap():
-    "Rerun EasyBuild with bwrap"
-    eb_cmd = ['python', '-m', EASYBUILD_MAIN] + sys.argv[1:]
-    full_cmd = get_bwrap_info('bwrap_cmd') + eb_cmd + get_bwrap_info('bwrap_eb_options')
-
-    _log.info(f'Rerunning EasyBuild with command: {" ".join(full_cmd)}')
-    sys.exit(subprocess.run(full_cmd).returncode)
-
-
 def main_with_hooks(args=None):
     # take into account that EasyBuildError may be raised when parsing the EasyBuild configuration
     try:
@@ -877,10 +888,11 @@ def main_with_hooks(args=None):
 
     try:
         exit_code: EasyBuildExit = main(args=args, prepared_cfg_data=(init_session_state, eb_go, cfg_settings))
-        if int(exit_code) == 0 and build_option('bwrap') and get_bwrap_info('install_subdirs'):
+        # with --job, bwrap namespace is prepared before submitting jobs (see process_eb_args)
+        rerun_bwrap = build_option('bwrap') and get_bwrap_info('installations') and not eb_go.options.job
+        if int(exit_code) == 0 and rerun_bwrap:
             prepare_bwrap(get_bwrap_info('bwrap_installpath'))
-            if not eb_go.options.job:
-                rerun_with_bwrap()
+            rerun_with_bwrap()
         sys.exit(int(exit_code))
     except EasyBuildError as err:
         run_hook(FAIL, hooks, args=[err])

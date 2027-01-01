@@ -15,7 +15,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # 7.0.0
 
       - name: Install system packages
-        run: sudo apt-get install -o Acquire::Retries=3 -y --no-install-suggests --no-install-recommends lmod bubblewrap
+        run: sudo apt-get install -o Acquire::Retries=3 -y --no-install-suggests --no-install-recommends lmod bubblewrap rsync
 
       - name: Allow unprivileged user namespaces (Ubuntu 26.04)
         run: |
@@ -70,7 +70,12 @@ jobs:
             eb UnZip-6.0.eb --trace --robot --experimental --bwrap --bwrap-installpath /tmp/bwrap-installpath \
                 --bwrap-options=--die-with-parent --filter-deps=binutils
 
-            $GITHUB_WORKSPACE/.github/scripts/check_bwrap_install.sh
+            $GITHUB_WORKSPACE/.github/scripts/check_bwrap_install.sh || exit 1
+
+            # deploy installations to their final location
+            eb --experimental --trace --bwrap-deploy --bwrap-installpath /tmp/bwrap-installpath
+
+            $GITHUB_WORKSPACE/.github/scripts/check_bwrap_deploy.sh
 
           EOF
 
@@ -98,6 +103,14 @@ jobs:
             eb UnZip-6.0.eb --trace --robot --experimental --bwrap --bwrap-installpath /tmp/bwrap-installpath \
                 --bwrap-options=--die-with-parent --filter-deps=binutils
 
-            $GITHUB_WORKSPACE/.github/scripts/check_bwrap_install.sh
+            $GITHUB_WORKSPACE/.github/scripts/check_bwrap_install.sh || exit 1
+
+            # deploy installations to their final location, as an account with write access to the install paths,
+            # using rsync (the swap method is tested in the previous step)
+            chmod -R u+w $HOME/.local/easybuild/{software,modules}
+            eb --experimental --trace --bwrap-deploy --bwrap-deploy-method=rsync \
+                --bwrap-installpath /tmp/bwrap-installpath
+
+            $GITHUB_WORKSPACE/.github/scripts/check_bwrap_deploy.sh
 
           EOF
