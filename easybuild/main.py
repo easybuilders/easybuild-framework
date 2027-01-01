@@ -276,6 +276,31 @@ def clean_exit(logfile, tmpdir, testing, silent=False, exit_code=0):
     sys.exit(exit_code)
 
 
+def det_easystack_entry_args(args, path, ec_opts):
+    """
+    Determine arguments for an easystack entry, by merging the original command line arguments with the options
+    specified for that entry in the easystack file
+
+    :param args: original command line arguments as received by main()
+    :param path: easyconfig of the easystack entry
+    :param ec_opts: options specified for the easystack entry (None if there are none)
+    :return: list of arguments for the easystack entry (original arguments if no options are specified)
+    """
+    # If no EasyConfig specific arguments are defined, use original args.
+    # That way, set_up_configuration restores the original config
+    if ec_opts is None:
+        return args
+
+    _log.debug("EasyConfig specific options have been specified for %s in the EasyStack file: %s", path, ec_opts)
+    if args is None:
+        args = sys.argv[1:]
+    # By appending the options of the entry to args, they take priority
+    new_args = args + opts_dict_to_eb_opts(ec_opts)
+    _log.info("Argument list for %s after merging command line arguments with EasyConfig specific "
+              "options from the EasyStack file: %s", path, new_args)
+    return new_args
+
+
 def process_easystack(easystack_path, args, logfile, testing, init_session_state, do_build, job=False):
     """
     Process an EasyStack file. That means, parsing, looping over all items in the EasyStack file
@@ -298,6 +323,7 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
     job_backends = {}
     for (path, ec_opts) in easystack.ec_opt_tuples:
         ec_opts = ec_opts or {}
+        # options of entries are not parsed yet, so 'disable-job' is not converted to 'job: False' yet
         if ec_opts.get('job', job) and not ec_opts.get('disable-job', False):
             job_backends[path] = ec_opts.get('job-backend', job_backend)
     if len(set(job_backends.values())) > 1:
@@ -333,20 +359,7 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
 
             # If EasyConfig specific arguments were supplied in EasyStack file
             # merge arguments with original command line args
-            if ec_opts is not None:
-                _log.debug("EasyConfig specific options have been specified for "
-                           "%s in the EasyStack file: %s", path, ec_opts)
-                if args is None:
-                    args = sys.argv[1:]
-                ec_args = opts_dict_to_eb_opts(ec_opts)
-                # By appending ec_args to args, ec_args take priority
-                new_args = args + ec_args
-                _log.info("Argument list for %s after merging command line arguments with EasyConfig specific "
-                          "options from the EasyStack file: %s", path, new_args)
-            else:
-                # If no EasyConfig specific arguments are defined, use original args.
-                # That way,set_up_configuration restores the original config
-                new_args = args
+            new_args = det_easystack_entry_args(args, path, ec_opts)
 
             # Reconfigure
             eb_go, cfg_settings = set_up_configuration(args=new_args, logfile=logfile, testing=testing,
