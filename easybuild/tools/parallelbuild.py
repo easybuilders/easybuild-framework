@@ -109,8 +109,8 @@ def build_easyconfigs_in_parallel(build_command, easyconfigs, output_dir='easybu
     :param prepare_first: prepare by runnning fetch step first for each easyconfig
     :param tweak_map: Mapping from tweaked to original easyconfigs
     :param try_opts: --try-* options to pass if the easyconfig is tweaked
-    :param shared_bulk_submission: BulkJobSubmission instance to use (and not complete), to share it with other calls;
-                                   no job is submitted for modules that already have a job in it
+    :param shared_bulk_submission: BulkJobSubmission instance that is shared with other calls, and completed by
+                                   the caller; no job is submitted for modules that already have a job in it
     """
     _log.info("going to build these easyconfigs in parallel: %s", [os.path.basename(ec['spec']) for ec in easyconfigs])
 
@@ -179,7 +179,8 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
     :param testing: If `True`, skip actual job submission
     :param prepare_first: prepare by runnning fetch step first for each easyconfig
     :param tweak_map: Mapping from tweaked to original easyconfigs
-    :param shared_bulk_submission: BulkJobSubmission instance to use (and not complete), to share it with other calls
+    :param shared_bulk_submission: BulkJobSubmission instance that is shared with other calls, and completed by
+                                   the caller
     """
     curdir = get_cwd()
 

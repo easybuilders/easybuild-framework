@@ -384,7 +384,8 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
     :param init_session_state: initial session state, to use in test reports
     :param hooks: hooks, as loaded by load_hooks from the options
     :param do_build: whether or not to actually perform the build
-    :param shared_bulk_submission: BulkJobSubmission instance to use with --job (to share it with other calls)
+    :param shared_bulk_submission: BulkJobSubmission instance to use with --job, which is shared with other calls,
+                                   and completed by the caller
     """
     options = eb_go.options
 
