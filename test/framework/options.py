@@ -7186,8 +7186,8 @@ class CommandLineOptionsTest(EnhancedTestCase):
 
         # two easyconfigs that both depend on libtoy, which is not installed
         for suffix in ['one', 'two']:
-            ec_txt = TOY_EC_TXT + "\nversionsuffix = '-%s'\ndependencies = [('libtoy', '0.0')]\n" % suffix
-            write_file(os.path.join(self.test_prefix, 'toy-0.0-%s.eb' % suffix), ec_txt)
+            ec_txt = TOY_EC_TXT + f"\nversionsuffix = '-{suffix}'\ndependencies = [('libtoy', '0.0')]\n"
+            write_file(os.path.join(self.test_prefix, f'toy-0.0-{suffix}.eb'), ec_txt)
 
         test_es_txt = '\n'.join([
             "easyconfigs:",
@@ -7198,7 +7198,7 @@ class CommandLineOptionsTest(EnhancedTestCase):
         test_es_path = os.path.join(self.test_prefix, 'test.yml')
         write_file(test_es_path, test_es_txt)
 
-        args = ['--easystack', test_es_path, '--job', '--robot=%s' % self.test_prefix]
+        args = ['--easystack', test_es_path, '--job', f'--robot={self.test_prefix}']
         with self.mocked_stdout_stderr():
             outtxt = self.eb_main(args, raise_error=True)
 

@@ -377,16 +377,16 @@ class ParallelBuildTest(EnhancedTestCase):
             jobs2 = build_easyconfigs_in_parallel("echo '%(spec)s'", ordered_ecs, prepare_first=False,
                                                   bulk_submission=bulk_submission)
         self.assertEqual([job.job_specs['job-name'] for job in jobs1 + jobs2], ['foss-2018a', 'gzip-1.5-foss-2018a'])
-        self.assertEqual(jobs2[0].job_specs['dependency'], 'afterok:%s' % jobs1[0].jobid)
+        self.assertEqual(jobs2[0].job_specs['dependency'], f'afterok:{jobs1[0].jobid}')
 
         # with another module install path, jobs are submitted again
-        init_config(args=['--job-backend=Slurm', '--installpath=%s' % self.test_prefix], build_options=build_options)
+        init_config(args=['--job-backend=Slurm', f'--installpath={self.test_prefix}'], build_options=build_options)
         with self.mocked_stdout():
             jobs3 = build_easyconfigs_in_parallel("echo '%(spec)s'", ordered_ecs, prepare_first=False,
                                                   bulk_submission=bulk_submission)
             bulk_submission.complete()
         self.assertEqual([job.job_specs['job-name'] for job in jobs3], ['foss-2018a', 'gzip-1.5-foss-2018a'])
-        self.assertEqual(jobs3[1].job_specs['dependency'], 'afterok:%s' % jobs3[0].jobid)
+        self.assertEqual(jobs3[1].job_specs['dependency'], f'afterok:{jobs3[0].jobid}')
 
         write_file(sbatch, MOCKED_SBATCH[:-3] + "\n    echo 'sbatch: submission failed' >&2\n    exit 1\nfi")
         with self.mocked_stdout():
