@@ -7173,10 +7173,16 @@ class CommandLineOptionsTest(EnhancedTestCase):
         self.assertTrue(build_option('force'))
         self.assertEqual(build_option('robot'), [robot_paths, self.test_prefix])
 
-        # a different job backend for an easystack entry is refused, since all jobs are submitted together
-        write_file(test_es_path, test_es_txt + "\n        job-backend: GC3Pie")
+        # a different job backend for an easystack entry that uses --job is refused, since all jobs are submitted
+        # together, but not for an entry that doesn't use --job
         args.extend(['--job', '--job-backend=Slurm'])
-        error_pattern = "Job backend GC3Pie for libtoy-0.0.eb in easystack file differs from job backend Slurm"
+        write_file(test_es_path, test_es_txt + "\n        job: False\n        job-backend: GC3Pie")
+        with self.mocked_stdout_stderr():
+            self.eb_main(args + ['--dry-run'], do_build=True, raise_error=True, redo_init_config=False)
+
+        write_file(test_es_path, test_es_txt + "\n        job-backend: GC3Pie")
+        error_pattern = ("Different job backends for easystack entries that use --job: "
+                         "toy-0.0.eb: Slurm, libtoy-0.0.eb: GC3Pie")
         with self.mocked_stdout_stderr():
             self.assertRaisesRegex(EasyBuildError, error_pattern, self.eb_main, args, do_build=True, raise_error=True,
                                    redo_init_config=False)

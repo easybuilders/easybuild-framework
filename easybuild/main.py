@@ -276,7 +276,7 @@ def clean_exit(logfile, tmpdir, testing, silent=False, exit_code=0):
     sys.exit(exit_code)
 
 
-def process_easystack(easystack_path, args, logfile, testing, init_session_state, do_build):
+def process_easystack(easystack_path, args, logfile, testing, init_session_state, do_build, job=False):
     """
     Process an EasyStack file. That means, parsing, looping over all items in the EasyStack file
     building (where requested) the individual items, etc
@@ -287,18 +287,20 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
     :param testing: enable testing mode
     :param init_session_state: initial session state, to use in test reports
     :param do_build: whether or not to actually perform the build
+    :param job: whether or not jobs are submitted (--job), unless specified otherwise for an easystack entry
     """
     easystack = parse_easystack(easystack_path)
 
     # with --job, the jobs of all entries are submitted together, with the same job backend (see BulkJobSubmission),
-    # so a different job backend for an entry is refused, before any job is submitted
-    job_backend = get_job_backend()
+    # so different job backends for entries that use --job are refused, before any job is submitted
+    job_backends = {}
     for (path, ec_opts) in easystack.ec_opt_tuples:
-        ec_job_backend = (ec_opts or {}).get('job-backend', job_backend)
-        if ec_job_backend != job_backend:
-            raise EasyBuildError("Job backend %s for %s in easystack file differs from job backend %s: "
-                                 "a different job backend for an easystack entry is not supported",
-                                 ec_job_backend, path, job_backend)
+        ec_opts = ec_opts or {}
+        if ec_opts.get('job', job) and not ec_opts.get('disable-job', False):
+            job_backends[path] = ec_opts.get('job-backend', get_job_backend())
+    if len(set(job_backends.values())) > 1:
+        raise EasyBuildError("Different job backends for easystack entries that use --job: %s",
+                             ', '.join(f"{path}: {backend}" for path, backend in job_backends.items()))
 
     # keep copy of original environment, so we can restore it for every easystack entry
     init_env = copy.deepcopy(os.environ)
@@ -843,7 +845,8 @@ def main(args=None, logfile=None, do_build=None, testing=False, modtool=None, pr
                 "The following arguments will be ignored:",
             ] + orig_paths)
             print_warning(msg)
-        is_successful = process_easystack(options.easystack, args, logfile, testing, init_session_state, do_build)
+        is_successful = process_easystack(options.easystack, args, logfile, testing, init_session_state, do_build,
+                                          job=options.job)
     else:
         is_successful = process_eb_args(orig_paths, eb_go, cfg_settings, modtool, testing, init_session_state,
                                         hooks, do_build)
