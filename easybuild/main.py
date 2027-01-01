@@ -355,6 +355,8 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
             is_successful &= process_eb_args([path], eb_go, cfg_settings, modtool, testing, init_session_state,
                                              hooks, do_build, bulk_submission=bulk_submission)
     finally:
+        # jobs only start once this is completed, so after all local builds of other entries;
+        # also done if an entry fails, so jobs that were already submitted don't stay on hold
         bulk_submission.complete()
 
     if bulk_submission.backend is not None and not testing:
@@ -646,7 +648,7 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
         submit_jobs(ordered_ecs, eb_go.generate_cmd_line(), testing=testing, tweak_map=tweak_map,
                     bulk_submission=bulk_submission)
         if not testing:
-            # with a shared job submission, the jobs are only submitted when it's completed (by the caller)
+            # with a bulk job submission passed in, it's completed by the caller (e.g. after all easystack entries)
             if bulk_submission is None:
                 print_msg("Submitted parallel build jobs, exiting now")
             return True
