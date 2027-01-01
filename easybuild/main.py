@@ -356,7 +356,7 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
 
             # Process actual item in the EasyStack file
             is_successful &= process_eb_args([path], eb_go, cfg_settings, modtool, testing, init_session_state,
-                                             hooks, do_build, bulk_submission=bulk_submission)
+                                             hooks, do_build, shared_bulk_submission=bulk_submission)
     finally:
         # jobs only start once this is completed, so after all local builds of other entries;
         # also done if an entry fails, so jobs that were already submitted don't stay on hold
@@ -369,7 +369,7 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
 
 
 def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session_state, hooks, do_build,
-                    bulk_submission=None):
+                    shared_bulk_submission=None):
     """
     Remainder of main function, actually process provided arguments (list of files/paths),
     according to specified options.
@@ -384,7 +384,7 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
     :param init_session_state: initial session state, to use in test reports
     :param hooks: hooks, as loaded by load_hooks from the options
     :param do_build: whether or not to actually perform the build
-    :param bulk_submission: BulkJobSubmission instance to use with --job (to share it with other calls)
+    :param shared_bulk_submission: BulkJobSubmission instance to use with --job (to share it with other calls)
     """
     options = eb_go.options
 
@@ -649,10 +649,11 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
     # submit build as job(s), clean up and exit
     if options.job:
         submit_jobs(ordered_ecs, eb_go.generate_cmd_line(), testing=testing, tweak_map=tweak_map,
-                    bulk_submission=bulk_submission)
+                    shared_bulk_submission=shared_bulk_submission)
         if not testing:
-            # with a bulk job submission passed in, it's completed by the caller (e.g. after all easystack entries)
-            if bulk_submission is None:
+            # a shared bulk job submission is completed by process_easystack, which prints this message there,
+            # once after the last easystack entry
+            if shared_bulk_submission is None:
                 print_msg("Submitted parallel build jobs, exiting now")
             return True
 

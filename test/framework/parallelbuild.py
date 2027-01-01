@@ -373,9 +373,9 @@ class ParallelBuildTest(EnhancedTestCase):
         bulk_submission = BulkJobSubmission()
         with self.mocked_stdout():
             jobs1 = build_easyconfigs_in_parallel("echo '%(spec)s'", process_easyconfig(foss_ec), prepare_first=False,
-                                                  bulk_submission=bulk_submission)
+                                                  shared_bulk_submission=bulk_submission)
             jobs2 = build_easyconfigs_in_parallel("echo '%(spec)s'", ordered_ecs, prepare_first=False,
-                                                  bulk_submission=bulk_submission)
+                                                  shared_bulk_submission=bulk_submission)
         self.assertEqual([job.job_specs['job-name'] for job in jobs1 + jobs2], ['foss-2018a', 'gzip-1.5-foss-2018a'])
         self.assertEqual(jobs2[0].job_specs['dependency'], f'afterok:{jobs1[0].jobid}')
 
@@ -383,7 +383,7 @@ class ParallelBuildTest(EnhancedTestCase):
         init_config(args=['--job-backend=Slurm', f'--installpath={self.test_prefix}'], build_options=build_options)
         with self.mocked_stdout():
             jobs3 = build_easyconfigs_in_parallel("echo '%(spec)s'", ordered_ecs, prepare_first=False,
-                                                  bulk_submission=bulk_submission)
+                                                  shared_bulk_submission=bulk_submission)
             bulk_submission.complete()
         self.assertEqual([job.job_specs['job-name'] for job in jobs3], ['foss-2018a', 'gzip-1.5-foss-2018a'])
         self.assertEqual(jobs3[1].job_specs['dependency'], f'afterok:{jobs3[0].jobid}')

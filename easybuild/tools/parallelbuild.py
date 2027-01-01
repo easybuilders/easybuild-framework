@@ -93,7 +93,7 @@ class BulkJobSubmission:
 
 
 def build_easyconfigs_in_parallel(build_command, easyconfigs, output_dir='easybuild-build', testing=False,
-                                  prepare_first=True, tweak_map=None, try_opts='', bulk_submission=None):
+                                  prepare_first=True, tweak_map=None, try_opts='', shared_bulk_submission=None):
     """
     Build easyconfigs in parallel by submitting jobs to a batch-queuing system.
     Return list of jobs submitted.
@@ -109,14 +109,12 @@ def build_easyconfigs_in_parallel(build_command, easyconfigs, output_dir='easybu
     :param prepare_first: prepare by runnning fetch step first for each easyconfig
     :param tweak_map: Mapping from tweaked to original easyconfigs
     :param try_opts: --try-* options to pass if the easyconfig is tweaked
-    :param bulk_submission: BulkJobSubmission instance to use (and not complete), to share it with other calls;
-                            no job is submitted for modules that already have a job in it
+    :param shared_bulk_submission: BulkJobSubmission instance to use (and not complete), to share it with other calls;
+                                   no job is submitted for modules that already have a job in it
     """
     _log.info("going to build these easyconfigs in parallel: %s", [os.path.basename(ec['spec']) for ec in easyconfigs])
 
-    complete = bulk_submission is None
-    if complete:
-        bulk_submission = BulkJobSubmission()
+    bulk_submission = shared_bulk_submission or BulkJobSubmission()
     bulk_submission.init(testing=testing)
     active_job_backend = bulk_submission.backend
     module_to_job = bulk_submission.module_to_job
@@ -165,13 +163,15 @@ def build_easyconfigs_in_parallel(build_command, easyconfigs, output_dir='easybu
         module_to_job[(mod_install_path, new_job.module)] = new_job
         jobs.append(new_job)
 
-    if complete:
+    # a shared bulk job submission is completed by the caller
+    if shared_bulk_submission is None:
         bulk_submission.complete()
 
     return build_command if testing else jobs
 
 
-def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, tweak_map=None, bulk_submission=None):
+def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, tweak_map=None,
+                shared_bulk_submission=None):
     """
     Submit jobs.
     :param ordered_ecs: list of easyconfigs, in the order they should be processed
@@ -179,7 +179,7 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
     :param testing: If `True`, skip actual job submission
     :param prepare_first: prepare by runnning fetch step first for each easyconfig
     :param tweak_map: Mapping from tweaked to original easyconfigs
-    :param bulk_submission: BulkJobSubmission instance to use (and not complete), to share it with other calls
+    :param shared_bulk_submission: BulkJobSubmission instance to use (and not complete), to share it with other calls
     """
     curdir = get_cwd()
 
@@ -222,7 +222,8 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
     if testing:
         _log.debug("Skipping actual submission of jobs since testing mode is enabled")
     return build_easyconfigs_in_parallel(command, ordered_ecs, testing=testing, prepare_first=prepare_first,
-                                         tweak_map=tweak_map, try_opts=try_opts_str, bulk_submission=bulk_submission)
+                                         tweak_map=tweak_map, try_opts=try_opts_str,
+                                         shared_bulk_submission=shared_bulk_submission)
 
 
 def create_job(job_backend, build_command, easyconfig, output_dir='easybuild-build', spec=''):
