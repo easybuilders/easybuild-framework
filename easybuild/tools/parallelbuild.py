@@ -174,7 +174,7 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
     if bwrap_cmd and bwrap_deploy:
         # deploying is done outside of bwrap namespace, as with 'eb --bwrap-deploy' (cfr. deploy_after_bwrap)
         deploy_opts = opts + ['--disable-bwrap', f'--bwrap-deploy={bwrap_deploy}',
-                              '--bwrap-installpath=' + shlex.quote(get_bwrap_info('bwrap_installpath'))]
+                              f"--bwrap-installpath={shlex.quote(get_bwrap_info('bwrap_installpath'))}"]
         deploy_command = ' && '.join(["unset TMPDIR", f"cd {curdir}", f"{eb_cmd} {' '.join(deploy_opts)}"])
         _log.info("Command for job that deploys installations done with --bwrap: %s", deploy_command)
 
@@ -194,7 +194,8 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
 
     if bwrap_cmd:
         # '%' characters are escaped, since job command is a template
-        full_eb_cmd = ' '.join(shlex.quote(x) for x in bwrap_cmd).replace('%', '%%') + ' ' + full_eb_cmd
+        bwrap_cmd_str = ' '.join(shlex.quote(x) for x in bwrap_cmd).replace('%', '%%')
+        full_eb_cmd = f"{bwrap_cmd_str} {full_eb_cmd}"
 
     command = ' && '.join(pre_cmd + [full_eb_cmd])
 
