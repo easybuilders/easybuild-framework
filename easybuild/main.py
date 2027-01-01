@@ -340,7 +340,7 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
 
     # with --job, jobs of all entries are submitted together, so each module gets only one job,
     # and jobs can depend on jobs of earlier entries
-    bulk_submission = BulkJobSubmission()
+    bulk_submission = BulkJobSubmission(testing=testing)
 
     # Loop over each item in the EasyStack file, each time updating the config
     # This is because each item in an EasyStack file can have options associated with it
@@ -376,7 +376,7 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
         # also done if an entry fails, so jobs that were already submitted don't stay on hold
         bulk_submission.complete()
 
-    if bulk_submission.module_to_job and not testing:
+    if bulk_submission.has_jobs() and not testing:
         print_msg("Submitted parallel build jobs, exiting now")
 
     return is_successful

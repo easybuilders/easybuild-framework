@@ -66,16 +66,40 @@ class BulkJobSubmission:
     and jobs can depend on jobs submitted in earlier calls.
     """
 
-    def __init__(self):
-        """Constructor."""
+    def __init__(self, testing=False):
+        """
+        Constructor.
+
+        :param testing: if True, use dummy job backend instead of the configured one
+        """
+        self.testing = testing
         self.backend = None
         # keep track of which job builds which module, by (module install path, module name)
         self.module_to_job = {}
 
-    def init(self, testing=False):
+    def _key(self, mod_name):
+        """Return key in module_to_job for specified module (in current module install path)."""
+        # module install path (as added to $MODULEPATH), since a module with the same name in another module install
+        # path is another installation, which may not be found by jobs for this module install path
+        mod_install_path = os.path.join(install_path(typ='modules'), build_option('suffix_modules_path'))
+        return (mod_install_path, mod_name)
+
+    def get_job(self, mod_name):
+        """Return job for specified module (in current module install path), or None if there is none."""
+        return self.module_to_job.get(self._key(mod_name))
+
+    def add_job(self, job):
+        """Register submitted job for the module it builds (in current module install path)."""
+        self.module_to_job[self._key(job.module)] = job
+
+    def has_jobs(self):
+        """Return whether any jobs were submitted."""
+        return bool(self.module_to_job)
+
+    def init(self):
         """Initialise job backend, if that wasn't done yet."""
         if self.backend is None:
-            backend = JobBackend() if testing else job_backend()
+            backend = JobBackend() if self.testing else job_backend()
             if backend is None:
                 raise EasyBuildError("Can not use --job if no job backend is available.")
 
@@ -88,7 +112,7 @@ class BulkJobSubmission:
 
     def complete(self):
         """Complete bulk job submission (if job backend was initialised, and jobs were submitted)."""
-        if self.backend is not None and self.module_to_job:
+        if self.backend is not None and self.has_jobs():
             self.backend.complete()
 
 
@@ -114,21 +138,16 @@ def build_easyconfigs_in_parallel(build_command, easyconfigs, output_dir='easybu
     """
     _log.info("going to build these easyconfigs in parallel: %s", [os.path.basename(ec['spec']) for ec in easyconfigs])
 
-    bulk_submission = shared_bulk_submission or BulkJobSubmission()
-    bulk_submission.init(testing=testing)
+    bulk_submission = shared_bulk_submission or BulkJobSubmission(testing=testing)
+    bulk_submission.init()
     active_job_backend = bulk_submission.backend
-    module_to_job = bulk_submission.module_to_job
-
-    # module install path (as added to $MODULEPATH), since a module with the same name in another module install path
-    # is another installation, which may not be found by jobs for this module install path
-    mod_install_path = os.path.join(install_path(typ='modules'), build_option('suffix_modules_path'))
 
     # dependencies have already been resolved,
     # so one can linearly walk over the list and use previous job id's
     jobs = []
 
     for easyconfig in easyconfigs:
-        if (mod_install_path, easyconfig['ec'].full_mod_name) in module_to_job:
+        if bulk_submission.get_job(easyconfig['ec'].full_mod_name) is not None:
             _log.info("Not submitting job for %s, since a job for it was already submitted",
                       easyconfig['ec'].full_mod_name)
             continue
@@ -152,15 +171,13 @@ def build_easyconfigs_in_parallel(build_command, easyconfigs, output_dir='easybu
         deps = [d for d in easyconfig['ec'].all_dependencies if not d.get('external_module', False)]
 
         dep_mod_names = map(ActiveMNS().det_full_module_name, deps)
-        dep_keys = [(mod_install_path, dep) for dep in dep_mod_names]
-        job_deps = [module_to_job[key] for key in dep_keys if key in module_to_job]
+        job_deps = [job for job in map(bulk_submission.get_job, dep_mod_names) if job is not None]
 
         # actually (try to) submit job
         active_job_backend.queue(new_job, job_deps)
         _log.info("job %s for module %s has been submitted", new_job, new_job.module)
 
-        # update dictionary
-        module_to_job[(mod_install_path, new_job.module)] = new_job
+        bulk_submission.add_job(new_job)
         jobs.append(new_job)
 
     # a shared bulk job submission is completed by the caller
