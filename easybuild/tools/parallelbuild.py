@@ -87,8 +87,8 @@ class BulkJobSubmission:
             self.backend = backend
 
     def complete(self):
-        """Complete bulk job submission (if job backend was initialised)."""
-        if self.backend is not None:
+        """Complete bulk job submission (if job backend was initialised, and jobs were submitted)."""
+        if self.backend is not None and self.module_to_job:
             self.backend.complete()
 
 

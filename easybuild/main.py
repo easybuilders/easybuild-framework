@@ -376,7 +376,7 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
         # also done if an entry fails, so jobs that were already submitted don't stay on hold
         bulk_submission.complete()
 
-    if bulk_submission.backend is not None and not testing:
+    if bulk_submission.module_to_job and not testing:
         print_msg("Submitted parallel build jobs, exiting now")
 
     return is_successful
@@ -663,12 +663,12 @@ def process_eb_args(eb_args, eb_go, cfg_settings, modtool, testing, init_session
 
     # submit build as job(s), clean up and exit
     if options.job:
-        submit_jobs(ordered_ecs, eb_go.generate_cmd_line(), testing=testing, tweak_map=tweak_map,
-                    shared_bulk_submission=shared_bulk_submission)
+        jobs = submit_jobs(ordered_ecs, eb_go.generate_cmd_line(), testing=testing, tweak_map=tweak_map,
+                           shared_bulk_submission=shared_bulk_submission)
         if not testing:
             # a shared bulk job submission is completed by process_easystack, which prints this message there,
             # once after the last easystack entry
-            if shared_bulk_submission is None:
+            if shared_bulk_submission is None and jobs:
                 print_msg("Submitted parallel build jobs, exiting now")
             return True
 
