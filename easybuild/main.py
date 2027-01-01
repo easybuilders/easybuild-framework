@@ -287,7 +287,8 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
     :param testing: enable testing mode
     :param init_session_state: initial session state, to use in test reports
     :param do_build: whether or not to actually perform the build
-    :param job: whether or not jobs are submitted (--job), unless specified otherwise for an easystack entry
+    :param job: global value of --job, for all easystack entries (from the command line, configuration files or
+                environment); an entry can override it with its own 'job' or 'disable-job' option
     """
     easystack = parse_easystack(easystack_path)
 
