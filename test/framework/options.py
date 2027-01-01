@@ -7210,7 +7210,7 @@ class CommandLineOptionsTest(EnhancedTestCase):
 
         # one job for each module, also for libtoy that is needed by all entries
         created = re.findall(r"INFO creating job for ec: (\S+)", outtxt)
-        self.assertEqual(sorted(created), ['libtoy-0.0.eb', 'toy-0.0-one.eb', 'toy-0.0-two.eb'])
+        self.assertEqual(created, ['libtoy-0.0.eb', 'toy-0.0-one.eb', 'toy-0.0-two.eb'])
         not_submitted = re.findall(r"INFO Not submitting job for (\S+), since a job for it was already submitted",
                                    outtxt)
         self.assertEqual(not_submitted, ['libtoy/0.0', 'libtoy/0.0'])

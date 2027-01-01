@@ -293,11 +293,12 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
 
     # with --job, the jobs of all entries are submitted together, with the same job backend (see BulkJobSubmission),
     # so different job backends for entries that use --job are refused, before any job is submitted
+    job_backend = get_job_backend()
     job_backends = {}
     for (path, ec_opts) in easystack.ec_opt_tuples:
         ec_opts = ec_opts or {}
         if ec_opts.get('job', job) and not ec_opts.get('disable-job', False):
-            job_backends[path] = ec_opts.get('job-backend', get_job_backend())
+            job_backends[path] = ec_opts.get('job-backend', job_backend)
     if len(set(job_backends.values())) > 1:
         raise EasyBuildError("Different job backends for easystack entries that use --job: %s",
                              ', '.join(f"{path}: {backend}" for path, backend in job_backends.items()))
