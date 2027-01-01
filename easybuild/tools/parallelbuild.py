@@ -38,6 +38,7 @@ Authors:
 import math
 import os
 import re
+import shlex
 
 from easybuild.base import fancylogger
 from easybuild.framework.easyblock import get_easyblock_instance
@@ -60,7 +61,7 @@ def _to_key(dep):
 
 
 def build_easyconfigs_in_parallel(build_command, easyconfigs, output_dir='easybuild-build', testing=False,
-                                  prepare_first=True, tweak_map=None, try_opts=''):
+                                  prepare_first=True, tweak_map=None, try_opts='', deploy_command=None):
     """
     Build easyconfigs in parallel by submitting jobs to a batch-queuing system.
     Return list of jobs submitted.
@@ -76,6 +77,7 @@ def build_easyconfigs_in_parallel(build_command, easyconfigs, output_dir='easybu
     :param prepare_first: prepare by runnning fetch step first for each easyconfig
     :param tweak_map: Mapping from tweaked to original easyconfigs
     :param try_opts: --try-* options to pass if the easyconfig is tweaked
+    :param deploy_command: command for job that deploys installations done with --bwrap, after all other jobs
     """
     _log.info("going to build these easyconfigs in parallel: %s", [os.path.basename(ec['spec']) for ec in easyconfigs])
 
@@ -125,12 +127,21 @@ def build_easyconfigs_in_parallel(build_command, easyconfigs, output_dir='easybu
         module_to_job[new_job.module] = new_job
         jobs.append(new_job)
 
+    if deploy_command:
+        # same type of dependency as for other jobs (--job-deps-type=always_run is refused with --bwrap),
+        # so only deployed if all of them were successful
+        deploy_job = active_job_backend.make_job(deploy_command, 'eb-bwrap-deploy', cores=1)
+        deploy_job.module = '--bwrap-deploy'
+        active_job_backend.queue(deploy_job, jobs)
+        _log.info("job %s for deploying installations done with --bwrap has been submitted", deploy_job)
+        jobs.append(deploy_job)
+
     active_job_backend.complete()
 
     return build_command if testing else jobs
 
 
-def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, tweak_map=None):
+def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, tweak_map=None, bwrap_deploy=None):
     """
     Submit jobs.
     :param ordered_ecs: list of easyconfigs, in the order they should be processed
@@ -138,6 +149,7 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
     :param testing: If `True`, skip actual job submission
     :param prepare_first: prepare by runnning fetch step first for each easyconfig
     :param tweak_map: Mapping from tweaked to original easyconfigs
+    :param bwrap_deploy: value of --bwrap-deploy, to also submit job that deploys installations done with --bwrap
     """
     curdir = get_cwd()
 
@@ -156,6 +168,16 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
     opts.append('--disable-job')
 
     bwrap_cmd = get_bwrap_info('bwrap_cmd')
+    eb_cmd = build_option('job_eb_cmd')
+
+    deploy_command = None
+    if bwrap_cmd and bwrap_deploy:
+        # deploying is done outside of bwrap namespace, as with 'eb --bwrap-deploy' (cfr. deploy_after_bwrap)
+        deploy_opts = opts + ['--disable-bwrap', f'--bwrap-deploy={bwrap_deploy}',
+                              f"--bwrap-installpath={shlex.quote(get_bwrap_info('bwrap_installpath'))}"]
+        deploy_command = ' && '.join(["unset TMPDIR", f"cd {curdir}", f"{eb_cmd} {' '.join(deploy_opts)}"])
+        _log.info("Command for job that deploys installations done with --bwrap: %s", deploy_command)
+
     if bwrap_cmd:
         opts.extend(get_bwrap_info('bwrap_eb_options'))
 
@@ -168,11 +190,12 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
         f"cd {curdir}",
     ]
 
-    eb_cmd = build_option('job_eb_cmd')
     full_eb_cmd = f"{eb_cmd} %(spec)s {opts_str} %(add_opts)s --testoutput=%(output_dir)s"
 
     if bwrap_cmd:
-        full_eb_cmd = ' '.join(bwrap_cmd) + ' ' + full_eb_cmd
+        # '%' characters are escaped, since job command is a template
+        bwrap_cmd_str = ' '.join(shlex.quote(x) for x in bwrap_cmd).replace('%', '%%')
+        full_eb_cmd = f"{bwrap_cmd_str} {full_eb_cmd}"
 
     command = ' && '.join(pre_cmd + [full_eb_cmd])
 
@@ -180,7 +203,7 @@ def submit_jobs(ordered_ecs, cmd_line_opts, testing=False, prepare_first=True, t
     if testing:
         _log.debug("Skipping actual submission of jobs since testing mode is enabled")
     return build_easyconfigs_in_parallel(command, ordered_ecs, testing=testing, prepare_first=prepare_first,
-                                         tweak_map=tweak_map, try_opts=try_opts_str)
+                                         tweak_map=tweak_map, try_opts=try_opts_str, deploy_command=deploy_command)
 
 
 def create_job(job_backend, build_command, easyconfig, output_dir='easybuild-build', spec=''):

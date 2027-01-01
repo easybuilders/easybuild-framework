@@ -34,7 +34,9 @@ import sys
 from test.framework import TEST_DIR, TOY_EC, TOY_EC_TXT, TEST_ECS_DIR, REPO_ROOT
 from test.framework.utilities import EnhancedTestCase, TestLoaderFiltered, init_config
 from unittest import TextTestRunner
+from unittest.mock import patch
 
+import easybuild.tools.bwrap as bwrap
 from easybuild.framework.easyconfig.tools import process_easyconfig
 from easybuild.tools import config
 from easybuild.tools.build_log import EasyBuildError
@@ -317,6 +319,17 @@ class ParallelBuildTest(EnhancedTestCase):
         cmd = submit_jobs(process_easyconfig(TOY_EC), eb_go.generate_cmd_line(), testing=True)
         self.assertIn(" && /just/testing/bin/eb --debug %(spec)s ", cmd)
 
+        # with --bwrap, jobs are run in bwrap namespace (bwrap command is quoted;
+        # '%' in bwrap command must survive filling in the job command template, see create_job)
+        bwrap_info = {'bwrap_cmd': ['bwrap', '--bind', '/tmp/100%', '/x', '--setenv', 'EB_BWRAP_CMD', 'bwrap --bind'],
+                      'bwrap_eb_options': ['--disable-bwrap']}
+        with patch.dict(bwrap._bwrap_info, bwrap_info):
+            cmd = submit_jobs(process_easyconfig(TOY_EC), eb_go.generate_cmd_line(), testing=True)
+        cmd = cmd % {'spec': 'toy.eb', 'add_opts': '', 'output_dir': '/out'}
+        regex = (r" && bwrap --bind /tmp/100% /x --setenv EB_BWRAP_CMD 'bwrap --bind' "
+                 r"/just/testing/bin/eb --debug toy.eb .* --disable-bwrap ")
+        self.assertRegex(cmd, regex)
+
     def test_build_easyconfigs_in_parallel_slurm(self):
         """Test build_easyconfigs_in_parallel(), using (mocked) Slurm as backend for --job."""
 
@@ -367,6 +380,19 @@ class ParallelBuildTest(EnhancedTestCase):
             'wrap': "echo '%s'" % test_ec,
         }
         self.assertEqual(jobs[1].job_specs, expected)
+
+        # with --bwrap and --bwrap-deploy, an extra job deploys installations (outside of bwrap namespace),
+        # after all other jobs
+        bwrap_info = {'bwrap_cmd': ['bwrap'], 'bwrap_eb_options': ['--disable-bwrap', '--disable-bwrap-deploy'],
+                      'bwrap_installpath': '/tmp/bwrap'}
+        with patch.dict(bwrap._bwrap_info, bwrap_info), self.mocked_stdout():
+            jobs = submit_jobs(ordered_ecs, ['--bwrap'], prepare_first=False, bwrap_deploy='all')
+        self.assertEqual(len(jobs), 3)
+        deploy_specs = jobs[2].job_specs
+        self.assertEqual(deploy_specs['dependency'], f'afterok:{jobs[0].jobid}:{jobs[1].jobid}')
+        self.assertTrue(deploy_specs['wrap'].startswith('unset TMPDIR && '))
+        self.assertTrue(deploy_specs['wrap'].endswith(
+            ' --bwrap --disable-job --disable-bwrap --bwrap-deploy=all --bwrap-installpath=/tmp/bwrap'))
 
         write_file(sbatch, MOCKED_SBATCH[:-3] + "\n    echo 'sbatch: submission failed' >&2\n    exit 1\nfi")
         with self.mocked_stdout():

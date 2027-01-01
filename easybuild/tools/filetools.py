@@ -3045,6 +3045,27 @@ def move_file(path, target_path, force_in_dry_run=False):
             raise EasyBuildError("Failed to move %s to %s: %s", path, target_path, err)
 
 
+def rename_path(path, target_path, descr='', force_in_dry_run=False):
+    """
+    Rename specified path (file or directory), replacing target path if it is an existing file or empty directory;
+    unlike move_file, this is atomic, and never falls back to copying (fails if target path is on another filesystem)
+
+    :param path: path to rename
+    :param target_path: path to rename to
+    :param descr: description of what is renamed, used in log/error messages (e.g. 'old installation')
+    :param force_in_dry_run: force renaming during dry run
+    """
+    descr = f"{descr} " if descr else ''
+    if not force_in_dry_run and build_option('extended_dry_run'):
+        dry_run_msg(f"renamed {descr}{path} to {target_path}")
+    else:
+        try:
+            os.replace(path, target_path)
+        except OSError as err:
+            raise EasyBuildError(f"Failed to rename {descr}{path} to {target_path}: {err}") from err
+        _log.info(f"Renamed {descr}{path} to {target_path}")
+
+
 def diff_files(path1, path2):
     """
     Return unified diff between two files
