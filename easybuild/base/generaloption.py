@@ -882,6 +882,8 @@ class GeneralOption:
         - go_mainbeforedefault : set the main options before the default ones
         - go_autocompleter : dict with named options to pass to the autocomplete call (eg arg_completer)
             if is None: disable autocompletion; default is {} (ie no extra args passed)
+        - go_postprocess : postprocess and validate options after parsing them (default True);
+            if False, options are only parsed (e.g. to only check values of options)
 
     Sections starting with the string 'raw_' in the sectionname will be parsed as raw sections,
     meaning there will be no interpolation of the strings. This comes in handy if you want to configure strings
@@ -936,6 +938,7 @@ class GeneralOption:
         prefixloggername = kwargs.pop('go_prefixloggername', False)  # name of logger is same as envvar prefix
         mainbeforedefault = kwargs.pop('go_mainbeforedefault', False)  # Set the main options before the default ones
         autocompleter = kwargs.pop('go_autocompleter', {})  # Pass these options to the autocomplete call
+        postprocess = kwargs.pop('go_postprocess', True)  # postprocess and validate options after parsing them
 
         if self.SETROOTLOGGER:
             setroot()
@@ -991,9 +994,10 @@ class GeneralOption:
 
             self._set_default_loglevel()
 
-            self.postprocess()
+            if postprocess:
+                self.postprocess()
 
-            self.validate()
+                self.validate()
 
     def set_go_debug(self):
         """Check if debug options are on and then set fancylogger to debug.

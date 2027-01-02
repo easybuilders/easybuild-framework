@@ -7173,6 +7173,48 @@ class CommandLineOptionsTest(EnhancedTestCase):
         self.assertTrue(build_option('force'))
         self.assertEqual(build_option('robot'), [robot_paths, self.test_prefix])
 
+        # a different job backend for an easystack entry that uses --job is refused, since all jobs are submitted
+        # together, but not for an entry that doesn't use --job
+        args.extend(['--job', '--job-backend=Slurm'])
+        write_file(test_es_path, test_es_txt + "\n        job: False\n        job-backend: GC3Pie")
+        with self.mocked_stdout_stderr():
+            self.eb_main(args + ['--dry-run'], do_build=True, raise_error=True, redo_init_config=False)
+
+        write_file(test_es_path, test_es_txt + "\n        job-backend: GC3Pie")
+        error_pattern = ("Different job backends for easystack entries that use --job: "
+                         "toy-0.0.eb: Slurm, libtoy-0.0.eb: GC3Pie")
+        with self.mocked_stdout_stderr():
+            self.assertRaisesRegex(EasyBuildError, error_pattern, self.eb_main, args, do_build=True, raise_error=True,
+                                   redo_init_config=False)
+
+    def test_easystack_job(self):
+        """Test --job with easystack file: jobs of all entries are submitted together."""
+
+        # two easyconfigs that both depend on libtoy, which is not installed
+        for suffix in ['one', 'two']:
+            ec_txt = TOY_EC_TXT + f"\nversionsuffix = '-{suffix}'\ndependencies = [('libtoy', '0.0')]\n"
+            write_file(os.path.join(self.test_prefix, f'toy-0.0-{suffix}.eb'), ec_txt)
+
+        test_es_txt = '\n'.join([
+            "easyconfigs:",
+            "  - toy-0.0-one.eb",
+            "  - toy-0.0-two.eb",
+            "  - libtoy-0.0.eb",
+        ])
+        test_es_path = os.path.join(self.test_prefix, 'test.yml')
+        write_file(test_es_path, test_es_txt)
+
+        args = ['--easystack', test_es_path, '--job', f'--robot={self.test_prefix}']
+        with self.mocked_stdout_stderr():
+            outtxt = self.eb_main(args, raise_error=True)
+
+        # one job for each module, also for libtoy that is needed by all entries
+        created = re.findall(r"INFO creating job for ec: (\S+)", outtxt)
+        self.assertEqual(created, ['libtoy-0.0.eb', 'toy-0.0-one.eb', 'toy-0.0-two.eb'])
+        not_submitted = re.findall(r"INFO Not submitting job for (\S+), since a job for it was already submitted",
+                                   outtxt)
+        self.assertEqual(not_submitted, ['libtoy/0.0', 'libtoy/0.0'])
+
     def test_easystack_easyconfigs_cache(self):
         """
         Test for easystack file that specifies same easyconfig twice,
