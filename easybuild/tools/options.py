@@ -1719,8 +1719,15 @@ class EasyBuildOptions(GeneralOption):
                         print('-', ept)
 
 
-def parse_options(args=None, with_include=True):
-    """wrapper function for option parsing"""
+def parse_options(args=None, with_include=True, postprocess=True):
+    """
+    wrapper function for option parsing
+
+    :param args: arguments to parse (default: sys.argv[1:])
+    :param with_include: take --include-* options into account
+    :param postprocess: postprocess and validate options after parsing them (which has side effects,
+                        e.g. creating a temporary directory); if False, options are only parsed
+    """
     if os.environ.get('DEBUG_EASYBUILD_OPTIONS', '0').lower() in ('1', 'true', 'yes', 'y'):
         # very early debug, to debug the generaloption itself
         fancylogger.logToScreen(enable=True)
@@ -1747,7 +1754,7 @@ def parse_options(args=None, with_include=True):
     try:
         eb_go = EasyBuildOptions(usage=usage, description=description, prog='eb', envvar_prefix=CONFIG_ENV_VAR_PREFIX,
                                  go_args=eb_args, error_env_options=True, error_env_option_method=raise_easybuilderror,
-                                 with_include=with_include)
+                                 with_include=with_include, go_postprocess=postprocess)
     except EasyBuildError as err:
         try:
             exit_code = err.exit_code

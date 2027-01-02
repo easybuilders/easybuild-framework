@@ -67,7 +67,7 @@ from easybuild.framework.easyconfig.tools import parse_easyconfigs, review_pr, r
 from easybuild.framework.easyconfig.tweak import obtain_ec_for, tweak
 from easybuild.tools.bwrap import check_bwrap_config, det_install_subdirs, det_module_files, get_bwrap_info
 from easybuild.tools.bwrap import prepare_bwrap, update_bwrap_info
-from easybuild.tools.config import build_option, find_last_log, get_job_backend, get_repository, get_repositorypath
+from easybuild.tools.config import build_option, find_last_log, get_repository, get_repositorypath
 from easybuild.tools.containers.common import containerize
 from easybuild.tools.docs import list_software
 from easybuild.tools.environment import restore_env
@@ -80,7 +80,7 @@ from easybuild.tools.github import sync_branch_with_develop, sync_pr_with_develo
 from easybuild.tools.hooks import BUILD_AND_INSTALL_LOOP, PRE_PREF, POST_PREF, START, END, CANCEL, CRASH, FAIL
 from easybuild.tools.hooks import load_hooks, run_hook
 from easybuild.tools.modules import modules_tool
-from easybuild.tools.options import opts_dict_to_eb_opts, set_up_configuration, use_color
+from easybuild.tools.options import opts_dict_to_eb_opts, parse_options, set_up_configuration, use_color
 from easybuild.tools.output import COLOR_GREEN, COLOR_RED, STATUS_BAR, colorize, print_checks, rich_live_cm
 from easybuild.tools.output import start_progress_bar, stop_progress_bar, update_progress_bar
 from easybuild.tools.robot import check_conflicts, dry_run, missing_deps, resolve_dependencies, search_easyconfigs
@@ -301,7 +301,7 @@ def det_easystack_entry_args(args, path, ec_opts):
     return new_args
 
 
-def process_easystack(easystack_path, args, logfile, testing, init_session_state, do_build, job=False):
+def process_easystack(easystack_path, args, logfile, testing, init_session_state, do_build):
     """
     Process an EasyStack file. That means, parsing, looping over all items in the EasyStack file
     building (where requested) the individual items, etc
@@ -312,20 +312,21 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
     :param testing: enable testing mode
     :param init_session_state: initial session state, to use in test reports
     :param do_build: whether or not to actually perform the build
-    :param job: global value of --job, for all easystack entries (from the command line, configuration files or
-                environment); an entry can override it with its own 'job' or 'disable-job' option
     """
     easystack = parse_easystack(easystack_path)
 
+    # If EasyConfig specific arguments were supplied in EasyStack file
+    # merge arguments with original command line args
+    entries = [(path, det_easystack_entry_args(args, path, ec_opts)) for (path, ec_opts) in easystack.ec_opt_tuples]
+
     # with --job, the jobs of all entries are submitted together, with the same job backend (see BulkJobSubmission),
     # so different job backends for entries that use --job are refused, before any job is submitted
-    job_backend = get_job_backend()
     job_backends = {}
-    for (path, ec_opts) in easystack.ec_opt_tuples:
-        ec_opts = ec_opts or {}
-        # options of entries are not parsed yet, so 'disable-job' is not converted to 'job: False' yet
-        if ec_opts.get('job', job) and not ec_opts.get('disable-job', False):
-            job_backends[path] = ec_opts.get('job-backend', job_backend)
+    for (path, entry_args) in entries:
+        # only parse options of entry, without postprocessing them (which has side effects)
+        options = parse_options(args=entry_args, postprocess=False).options
+        if options.job:
+            job_backends[path] = options.job_backend
     if len(set(job_backends.values())) > 1:
         raise EasyBuildError("Different job backends for easystack entries that use --job: %s",
                              ', '.join(f"{path}: {backend}" for path, backend in job_backends.items()))
@@ -346,7 +347,7 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
     # This is because each item in an EasyStack file can have options associated with it
     is_successful = True
     try:
-        for (path, ec_opts) in easystack.ec_opt_tuples:
+        for (path, entry_args) in entries:
             _log.debug("Starting build for %s" % path)
 
             # wipe easyconfig caches
@@ -357,12 +358,8 @@ def process_easystack(easystack_path, args, logfile, testing, init_session_state
             restore_env(init_env)
             tempfile.tempdir = None
 
-            # If EasyConfig specific arguments were supplied in EasyStack file
-            # merge arguments with original command line args
-            new_args = det_easystack_entry_args(args, path, ec_opts)
-
             # Reconfigure
-            eb_go, cfg_settings = set_up_configuration(args=new_args, logfile=logfile, testing=testing,
+            eb_go, cfg_settings = set_up_configuration(args=entry_args, logfile=logfile, testing=testing,
                                                        reconfigure=True, silent=True)
             # Since we reconfigure, we should also reload hooks and get current module tools
             hooks = load_hooks(eb_go.options.hooks)
@@ -862,8 +859,7 @@ def main(args=None, logfile=None, do_build=None, testing=False, modtool=None, pr
                 "The following arguments will be ignored:",
             ] + orig_paths)
             print_warning(msg)
-        is_successful = process_easystack(options.easystack, args, logfile, testing, init_session_state, do_build,
-                                          job=options.job)
+        is_successful = process_easystack(options.easystack, args, logfile, testing, init_session_state, do_build)
     else:
         is_successful = process_eb_args(orig_paths, eb_go, cfg_settings, modtool, testing, init_session_state,
                                         hooks, do_build)
